@@ -1,0 +1,276 @@
+import {useQuery} from '@tanstack/react-query';
+import {useMemo} from 'react';
+import {fetchAircraftEnrichment} from '@/services/adapters/aircraft-details.adapter';
+import {fetchLiveAircraftAround} from '@/services/adapters/aircraft.adapter';
+import {fetchCountryCameras, isCameraCountrySupported} from '@/services/adapters/cameras.adapter';
+import {fetchNasaEonetEvents, fetchUsgsEarthquakes} from '@/services/adapters/hazards.adapter';
+import {
+  fetchMajorAirports,
+  fetchMajorPorts,
+  fetchMajorPowerPlants,
+  fetchSubmarineCables,
+} from '@/services/adapters/infrastructure.adapter';
+import {fetchCountryNews} from '@/services/adapters/news.adapter';
+import {fetchStationsByCountry} from '@/services/adapters/radio-browser.adapter';
+import {fetchAllCountries} from '@/services/adapters/rest-countries.adapter';
+import {fetchIssLiveAndTrack} from '@/services/adapters/satellite.adapter';
+import {fetchDigitrafficVessels} from '@/services/adapters/vessels.service';
+import {fetchCountryWeatherAndAqi} from '@/services/adapters/weather.adapter';
+import {fetchCountryWikidataProfile} from '@/services/adapters/wikidata.adapter';
+import {fetchCountryIndicators, fetchCountrySeries} from '@/services/adapters/world-bank.adapter';
+import type {CountryProfile, LiveAircraft} from '@/types/atlas';
+import type {LanguageMode} from '@/types/preferences';
+
+export function useCountriesQuery() {
+  const query = useQuery({
+    queryKey: ['atlas', 'countries'],
+    queryFn: ({signal}) => fetchAllCountries(signal),
+    staleTime: 60 * 60 * 1000,
+    gcTime: 24 * 60 * 60 * 1000,
+  });
+
+  const byCcn3 = useMemo(() => {
+    const map = new Map<string, CountryProfile>();
+    for (const c of query.data ?? []) {
+      if (c.ccn3) map.set(c.ccn3, c);
+    }
+    return map;
+  }, [query.data]);
+
+  const byCca3 = useMemo(() => {
+    const map = new Map<string, CountryProfile>();
+    for (const c of query.data ?? []) {
+      map.set(c.cca3, c);
+    }
+    return map;
+  }, [query.data]);
+
+  const byCca2 = useMemo(() => {
+    const map = new Map<string, CountryProfile>();
+    for (const c of query.data ?? []) {
+      map.set(c.cca2, c);
+    }
+    return map;
+  }, [query.data]);
+
+  return {
+    ...query,
+    byCcn3,
+    byCca3,
+    byCca2,
+  };
+}
+
+export function useCountryRadioQuery(iso2: string | null) {
+  return useQuery({
+    queryKey: ['atlas', 'radio', iso2],
+    queryFn: ({signal}) => fetchStationsByCountry(iso2!, 40, signal),
+    enabled: Boolean(iso2),
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
+export function useCountryCamerasQuery(iso2: string | null) {
+  return useQuery({
+    queryKey: ['atlas', 'cameras', iso2?.toUpperCase()],
+    queryFn: ({signal}) => fetchCountryCameras(iso2!, signal),
+    enabled: Boolean(iso2 && isCameraCountrySupported(iso2)),
+    staleTime: 15 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryIndicatorsQuery(iso2: string | null) {
+  return useQuery({
+    queryKey: ['atlas', 'indicators', iso2],
+    queryFn: ({signal}) => fetchCountryIndicators(iso2!, signal),
+    enabled: Boolean(iso2),
+    staleTime: 60 * 60 * 1000,
+  });
+}
+
+export function useCountryWeatherQuery(country: CountryProfile | null) {
+  const lat = country?.latlng[0];
+  const lon = country?.latlng[1];
+  return useQuery({
+    queryKey: ['atlas', 'weather', country?.cca2],
+    queryFn: ({signal}) => fetchCountryWeatherAndAqi(lat!, lon!, signal),
+    enabled: Boolean(country && Number.isFinite(lat) && Number.isFinite(lon)),
+    staleTime: 15 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryNewsQuery(country: CountryProfile | null, language: LanguageMode) {
+  return useQuery({
+    queryKey: ['atlas', 'news', country?.cca2, language],
+    queryFn: ({signal}) =>
+      fetchCountryNews(
+        language === 'ar' ? country!.nameArabic : country!.nameCommon,
+        country!.nameCommon,
+        language,
+        signal,
+      ),
+    enabled: Boolean(country?.cca2),
+    staleTime: 15 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryWikidataQuery(
+  country: CountryProfile | null,
+  language: LanguageMode,
+) {
+  return useQuery({
+    queryKey: ['atlas', 'wikidata', country?.cca2, language],
+    queryFn: ({signal}) =>
+      fetchCountryWikidataProfile(
+        country!.cca2,
+        language === 'ar' ? country!.nameArabic : country!.nameCommon,
+        country!.nameCommon,
+        language,
+        signal,
+      ),
+    enabled: Boolean(country?.cca2),
+    staleTime: 60 * 60 * 1000,
+  });
+}
+
+export function useLiveAircraftQuery(
+  enabled: boolean,
+  center: {lat: number; lon: number},
+  refreshNonce: number,
+) {
+  const latBucket = Math.round(center.lat * 2) / 2;
+  const lonBucket = Math.round(center.lon * 2) / 2;
+
+  return useQuery({
+    queryKey: ['atlas', 'aircraft', latBucket, lonBucket, refreshNonce],
+    queryFn: ({signal}) =>
+      fetchLiveAircraftAround(
+        center.lat,
+        center.lon,
+        250,
+        signal,
+        refreshNonce > 0 ? refreshNonce : undefined,
+      ),
+    enabled,
+    staleTime: 10 * 1000,
+    refetchInterval: enabled ? 18 * 1000 : false,
+    retry: 1,
+  });
+}
+
+export function useAircraftEnrichmentQuery(aircraft: LiveAircraft | null) {
+  return useQuery({
+    queryKey: ['atlas', 'aircraft-enrichment', aircraft?.hex, aircraft?.callsign],
+    queryFn: ({signal}) => fetchAircraftEnrichment(aircraft!.hex, aircraft!.callsign, signal),
+    enabled: Boolean(aircraft?.hex),
+    staleTime: 30 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useDigitrafficVesselsQuery(enabled: boolean, refreshNonce = 0) {
+  return useQuery({
+    queryKey: ['atlas', 'vessels-digitraffic', refreshNonce],
+    queryFn: ({signal}) => fetchDigitrafficVessels(signal),
+    enabled,
+    staleTime: 25 * 1000,
+    refetchInterval: enabled ? 35 * 1000 : false,
+    retry: 1,
+  });
+}
+
+export function useEarthquakesQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'earthquakes'],
+    queryFn: ({signal}) => fetchUsgsEarthquakes(signal),
+    enabled,
+    staleTime: 45 * 1000,
+    refetchInterval: enabled ? 60 * 1000 : false,
+    retry: 1,
+  });
+}
+
+export function useDisastersQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'disasters'],
+    queryFn: ({signal}) => fetchNasaEonetEvents(signal),
+    enabled,
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: enabled ? 10 * 60 * 1000 : false,
+    retry: 1,
+  });
+}
+
+export function useIssQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'iss'],
+    queryFn: ({signal}) => fetchIssLiveAndTrack(signal),
+    enabled,
+    staleTime: 8 * 1000,
+    refetchInterval: enabled ? 10 * 1000 : false,
+    retry: 1,
+  });
+}
+
+export function useMajorAirportsQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'major-airports'],
+    queryFn: ({signal}) => fetchMajorAirports(signal),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useMajorPortsQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'major-ports'],
+    queryFn: ({signal}) => fetchMajorPorts(signal),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useSubmarineCablesQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'submarine-cables'],
+    queryFn: ({signal}) => fetchSubmarineCables(signal),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useMajorPowerPlantsQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'power-plants'],
+    queryFn: ({signal}) => fetchMajorPowerPlants(signal),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCompareSeriesQuery(
+  iso2: string | null,
+  indicatorId: 'SP.POP.TOTL' | 'NY.GDP.MKTP.CD' | 'NY.GDP.PCAP.CD' | 'SP.DYN.LE00.IN',
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['atlas', 'wb-series', iso2, indicatorId],
+    queryFn: ({signal}) => fetchCountrySeries(iso2!, indicatorId, 25, signal),
+    enabled: Boolean(enabled && iso2),
+    staleTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+}

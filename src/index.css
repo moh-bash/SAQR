@@ -1,0 +1,223 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-background: var(--gp-background);
+  --color-foreground: var(--gp-foreground);
+  --color-card: var(--gp-card);
+  --color-card-foreground: var(--gp-card-foreground);
+  --color-popover: var(--gp-popover);
+  --color-popover-foreground: var(--gp-popover-foreground);
+  --color-primary: var(--gp-primary);
+  --color-primary-foreground: var(--gp-primary-foreground);
+  --color-secondary: var(--gp-secondary);
+  --color-secondary-foreground: var(--gp-secondary-foreground);
+  --color-muted: var(--gp-muted);
+  --color-muted-foreground: var(--gp-muted-foreground);
+  --color-accent: var(--gp-accent);
+  --color-accent-foreground: var(--gp-accent-foreground);
+  --color-accent-cyan: var(--gp-accent-cyan);
+  --color-destructive: var(--gp-destructive);
+  --color-destructive-foreground: var(--gp-destructive-foreground);
+  --color-border: var(--gp-border);
+  --color-input: var(--gp-input);
+  --color-ring: var(--gp-ring);
+  --color-sidebar: var(--gp-sidebar);
+  --color-sidebar-foreground: var(--gp-sidebar-foreground);
+  --color-sidebar-border: var(--gp-sidebar-border);
+  --color-sidebar-accent: var(--gp-sidebar-accent);
+
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
+}
+
+:root {
+  color-scheme: light;
+  --gp-background: #f4f6f9;
+  --gp-foreground: #111827;
+  --gp-card: #ffffff;
+  --gp-card-foreground: #111827;
+  --gp-popover: #ffffff;
+  --gp-popover-foreground: #111827;
+  --gp-primary: #2563eb;
+  --gp-primary-foreground: #ffffff;
+  --gp-secondary: #e9eef5;
+  --gp-secondary-foreground: #1f2937;
+  --gp-muted: #edf1f6;
+  --gp-muted-foreground: #526072;
+  --gp-accent: #e6edf7;
+  --gp-accent-foreground: #0f172a;
+  --gp-accent-cyan: #0891b2;
+  --gp-destructive: #dc2626;
+  --gp-destructive-foreground: #ffffff;
+  --gp-border: #d5dde7;
+  --gp-input: #cbd5e1;
+  --gp-ring: #2563eb;
+  --gp-sidebar: #fbfcfd;
+  --gp-sidebar-foreground: #334155;
+  --gp-sidebar-border: #dce3ec;
+  --gp-sidebar-accent: #edf2f8;
+}
+
+.dark {
+  color-scheme: dark;
+  --gp-background: #0b0d11;
+  --gp-foreground: #e6eaf0;
+  --gp-card: #11141a;
+  --gp-card-foreground: #e6eaf0;
+  --gp-popover: #141820;
+  --gp-popover-foreground: #e6eaf0;
+  --gp-primary: #3b82f6;
+  --gp-primary-foreground: #f8fafc;
+  --gp-secondary: #191e27;
+  --gp-secondary-foreground: #d1d9e6;
+  --gp-muted: #161a22;
+  --gp-muted-foreground: #8f9bb0;
+  --gp-accent: #1b222e;
+  --gp-accent-foreground: #f1f5f9;
+  --gp-accent-cyan: #22d3ee;
+  --gp-destructive: #ef4444;
+  --gp-destructive-foreground: #ffffff;
+  --gp-border: #232a36;
+  --gp-input: #2a3342;
+  --gp-ring: #38bdf8;
+  --gp-sidebar: #0d1015;
+  --gp-sidebar-foreground: #a2aec2;
+  --gp-sidebar-border: #1e2430;
+  --gp-sidebar-accent: #161b24;
+}
+
+@layer base {
+  * {
+    border-color: var(--gp-border);
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: var(--gp-background);
+    color: var(--gp-foreground);
+    font-family: var(--font-sans);
+  }
+
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  html[dir='rtl'],
+  html[dir='rtl'] body,
+  html[dir='rtl'] h1,
+  html[dir='rtl'] h2,
+  html[dir='rtl'] h3,
+  html[dir='rtl'] h4 {
+    font-family: "IBM Plex Sans Arabic", "Public Sans", ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: 0;
+  }
+
+  html[dir='rtl'] .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--gp-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* MapLibre GL attribution & control theme integration */
+.maplibregl-map {
+  font-family: var(--font-sans);
+}
+
+.maplibregl-ctrl-group {
+  background: var(--gp-card);
+  border: 1px solid var(--gp-border);
+  box-shadow: none;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.maplibregl-ctrl-group button {
+  background-color: transparent;
+  color: var(--gp-foreground);
+  width: 32px;
+  height: 32px;
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--gp-border);
+}
+
+.maplibregl-ctrl-group button:hover {
+  background-color: var(--gp-accent);
+}
+
+.dark .maplibregl-ctrl-icon {
+  filter: invert(0.88) hue-rotate(180deg);
+}
+
+.maplibregl-ctrl-attrib {
+  background-color: color-mix(in srgb, var(--gp-card) 88%, transparent);
+  color: var(--gp-muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border-top-left-radius: 4px;
+  border-top: 1px solid var(--gp-border);
+  border-left: 1px solid var(--gp-border);
+}
+
+.maplibregl-ctrl-attrib a {
+  color: var(--gp-foreground);
+  text-decoration: none;
+}
+
+.maplibregl-ctrl-attrib a:hover {
+  text-decoration: underline;
+}
+
+.maplibregl-ctrl-attrib-button {
+  background-color: transparent;
+}
+
+.dark .maplibregl-ctrl-attrib-button {
+  filter: invert(0.85);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,121 @@
+import {
+  Activity,
+  Building2,
+  Camera,
+  Compass,
+  Globe2,
+  Plane,
+  PlaneTakeoff,
+  Settings,
+  Users,
+} from 'lucide-react';
+import type {NavItem} from '@/types/navigation';
+import type {MapViewState} from '@/types/map';
+
+export const APP_CONFIG = {
+  name: 'Global Pulse',
+  tagline: 'Open-Source Global Data Observatory',
+  phase: 'Phase 01 · Foundation',
+  storageKeys: {
+    preferences: 'global-pulse:preferences:v1',
+  },
+  defaultMapView: {
+    longitude: 18,
+    latitude: 30,
+    zoom: 2.0,
+    bearing: 0,
+    pitch: 0,
+  } satisfies MapViewState,
+  queryDefaults: {
+    staleTimeMs: 5 * 60 * 1000,
+    gcTimeMs: 30 * 60 * 1000,
+    retryCount: 1,
+    requestTimeoutMs: 12_000,
+  },
+  repository: {
+    license: 'MIT License',
+    architecture: 'Frontend-only (zero backend)',
+  },
+} as const;
+
+export const NAV_ITEMS: NavItem[] = [
+  {
+    id: 'overview',
+    label: 'Overview',
+    path: '/',
+    icon: Compass,
+    section: 'observatory',
+    description: 'Observatory workspace, map engine, and data source registry summary.',
+  },
+  {
+    id: 'countries',
+    label: 'Countries',
+    path: '/countries',
+    icon: Globe2,
+    section: 'observatory',
+    description: 'Sovereign states, administrative boundaries, and geographic profiles.',
+    plannedPhase: 'Phase 02',
+  },
+  {
+    id: 'population',
+    label: 'Population',
+    path: '/population',
+    icon: Users,
+    section: 'observatory',
+    description: 'Demographic distributions, urbanization, and historical growth.',
+    plannedPhase: 'Phase 03',
+  },
+  {
+    id: 'airports',
+    label: 'Airports',
+    path: '/airports',
+    icon: PlaneTakeoff,
+    section: 'observatory',
+    description: 'Civil aviation hubs, runways, ICAO/IATA codes, and regional coverage.',
+    plannedPhase: 'Phase 04',
+  },
+  {
+    id: 'aircraft',
+    label: 'Aircraft',
+    path: '/aircraft',
+    icon: Plane,
+    section: 'observatory',
+    description: 'Live ADS-B state vectors where browser-compatible public access permits.',
+    plannedPhase: 'Phase 05',
+  },
+  {
+    id: 'surveillance',
+    label: 'Surveillance',
+    path: '/surveillance',
+    icon: Camera,
+    section: 'observatory',
+    description: 'Publicly mapped camera locations sourced from open community registries.',
+    plannedPhase: 'Phase 06',
+  },
+  {
+    id: 'infrastructure',
+    label: 'Infrastructure',
+    path: '/infrastructure',
+    icon: Building2,
+    section: 'observatory',
+    description: 'Energy grids, submarine cables, transit corridors, and civic assets.',
+    plannedPhase: 'Phase 07',
+  },
+  {
+    id: 'indicators',
+    label: 'Global Indicators',
+    path: '/indicators',
+    icon: Activity,
+    section: 'observatory',
+    description: 'Macroeconomic, environmental, energy, and development time series.',
+    plannedPhase: 'Phase 08',
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    path: '/settings',
+    icon: Settings,
+    section: 'system',
+    description: 'Appearance, map style preset, units, formatting, and local preferences.',
+  },
+];

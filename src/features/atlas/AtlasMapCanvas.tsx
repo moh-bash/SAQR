@@ -1,0 +1,1773 @@
+import {
+  AttributionControl,
+  type GeoJSONSource,
+  type GeoJSONSourceSpecification,
+  Map as MapLibreMap,
+  NavigationControl,
+  type MapLayerMouseEvent,
+} from 'maplibre-gl';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {APP_CONFIG} from '@/config/app.config';
+import {useI18n} from '@/hooks/useI18n';
+import {useTheme} from '@/hooks/useTheme';
+import {ATLAS_STRINGS} from '@/i18n/atlas-strings';
+import {ensureMapLibreWorker} from '@/lib/map/ensure-worker';
+import {MAP_STYLE_PRESETS, resolveMapStyle} from '@/lib/map/map-styles';
+import {projectPosition} from '@/lib/maritime/ais-helpers';
+import {formatCoordinate, formatNumber} from '@/lib/utils/format';
+import {getWorldCountriesGeoJson} from '@/services/adapters/world-geography';
+import {useAtlasStore} from '@/store/useAtlasStore';
+import {usePreferencesStore} from '@/store/usePreferencesStore';
+import type {CableGeoJson} from '@/services/adapters/infrastructure.adapter';
+import type {
+  AircraftEnrichment,
+  AirportFeature,
+  CountryProfile,
+  EarthquakeEvent,
+  LiveAircraft,
+  LiveVessel,
+  NaturalDisasterEvent,
+  PortFeature,
+  PowerPlantFeature,
+  PublicCamera,
+  RadioStation,
+  SatelliteState,
+} from '@/types/atlas';
+
+interface AtlasMapCanvasProps {
+  countries: CountryProfile[];
+  radioStations: RadioStation[];
+  cameras: PublicCamera[];
+  aircraft: LiveAircraft[];
+  vessels: LiveVessel[];
+  earthquakes: EarthquakeEvent[];
+  disasters: NaturalDisasterEvent[];
+  airports: AirportFeature[];
+  ports: PortFeature[];
+  cablesGeoJson: CableGeoJson | null;
+  powerPlants: PowerPlantFeature[];
+  satellite: SatelliteState | null;
+  selectedAircraft: LiveAircraft | null;
+  selectedVessel: LiveVessel | null;
+  aircraftRoute: AircraftEnrichment | null;
+  onCenterChange: (center: {
+    lat: number;
+    lon: number;
+    zoom: number;
+    bbox: [number, number, number, number];
+  }) => void;
+}
+
+const COUNTRIES_SOURCE_ID = 'gp-countries';
+const COUNTRIES_FILL_LAYER = 'gp-countries-fill';
+const COUNTRIES_LINE_LAYER = 'gp-countries-line';
+const COUNTRIES_SELECTED_LAYER = 'gp-countries-selected';
+
+const RADIO_SOURCE_ID = 'gp-radio';
+const RADIO_CIRCLE_LAYER = 'gp-radio-circle';
+
+const CAMERAS_SOURCE_ID = 'gp-cameras';
+const CAMERAS_CIRCLE_LAYER = 'gp-cameras-circle';
+
+const ROUTE_LINE_SOURCE_ID = 'gp-route-line';
+const ROUTE_LINE_COMPLETED_LAYER = 'gp-route-line-completed';
+const ROUTE_LINE_REMAINING_LAYER = 'gp-route-line-remaining';
+const ROUTE_POINTS_SOURCE_ID = 'gp-route-points';
+const ROUTE_POINTS_CIRCLE_LAYER = 'gp-route-points-circle';
+const ROUTE_POINTS_LABEL_LAYER = 'gp-route-points-label';
+
+const SELECTED_RING_SOURCE_ID = 'gp-selected-ring';
+const SELECTED_RING_OUTER_LAYER = 'gp-selected-ring-outer';
+const SELECTED_RING_INNER_LAYER = 'gp-selected-ring-inner';
+
+const VESSELS_SOURCE_ID = 'gp-vessels';
+const VESSELS_SYMBOL_LAYER = 'gp-vessels-symbol';
+const SHIP_ICON_ID = 'gp-ship-icon';
+
+const AIRCRAFT_SOURCE_ID = 'gp-aircraft';
+const AIRCRAFT_SYMBOL_LAYER = 'gp-aircraft-symbol';
+const AIRCRAFT_ICON_ID = 'gp-plane-icon';
+
+const CABLES_SOURCE_ID = 'gp-cables';
+const CABLES_LINE_LAYER = 'gp-cables-line';
+
+const QUAKES_SOURCE_ID = 'gp-earthquakes';
+const QUAKES_CIRCLE_LAYER = 'gp-earthquakes-circle';
+
+const DISASTERS_SOURCE_ID = 'gp-disasters';
+const DISASTERS_CIRCLE_LAYER = 'gp-disasters-circle';
+
+const AIRPORTS_SOURCE_ID = 'gp-airports';
+const AIRPORTS_CIRCLE_LAYER = 'gp-airports-circle';
+
+const PORTS_SOURCE_ID = 'gp-ports';
+const PORTS_CIRCLE_LAYER = 'gp-ports-circle';
+
+const POWER_SOURCE_ID = 'gp-power-plants';
+const POWER_CIRCLE_LAYER = 'gp-power-plants-circle';
+
+const ISS_TRACK_SOURCE_ID = 'gp-iss-track';
+const ISS_TRACK_LINE_LAYER = 'gp-iss-track-line';
+const ISS_POS_SOURCE_ID = 'gp-iss-pos';
+const ISS_POS_HALO_LAYER = 'gp-iss-pos-halo';
+const ISS_POS_DOT_LAYER = 'gp-iss-pos-dot';
+
+function createPlaneImage(): ImageData {
+  const size = 44;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.translate(size / 2, size / 2);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 3;
+    ctx.fillStyle = '#fbbf24';
+    ctx.strokeStyle = '#090b10';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    // Sharp jet airliner pointing due North (0°)
+    ctx.moveTo(0, -17);
+    ctx.lineTo(2.8, -11);
+    ctx.lineTo(3.2, -4);
+    ctx.lineTo(16.5, 4);
+    ctx.lineTo(16.5, 7.2);
+    ctx.lineTo(3.2, 2.2);
+    ctx.lineTo(2.6, 10.5);
+    ctx.lineTo(7.5, 14.2);
+    ctx.lineTo(7.5, 16.5);
+    ctx.lineTo(0, 14.0);
+    ctx.lineTo(-7.5, 16.5);
+    ctx.lineTo(-7.5, 14.2);
+    ctx.lineTo(-2.6, 10.5);
+    ctx.lineTo(-3.2, 2.2);
+    ctx.lineTo(-16.5, 7.2);
+    ctx.lineTo(-16.5, 4);
+    ctx.lineTo(-3.2, -4);
+    ctx.lineTo(-2.8, -11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  return ctx!.getImageData(0, 0, size, size);
+}
+
+function createShipImage(): ImageData {
+  const size = 34;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.translate(size / 2, size / 2);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 2.5;
+    ctx.fillStyle = '#10b981';
+    ctx.strokeStyle = '#06281e';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    // Crisp maritime vessel hull chevron pointing due North (0°)
+    ctx.moveTo(0, -13);
+    ctx.lineTo(7.5, -1);
+    ctx.lineTo(6.5, 11);
+    ctx.lineTo(0, 12.5);
+    ctx.lineTo(-6.5, 11);
+    ctx.lineTo(-7.5, -1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner deck highlight stripe for unmistakable ship silhouette
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#d1fae5';
+    ctx.beginPath();
+    ctx.moveTo(0, -6.5);
+    ctx.lineTo(2.4, 1);
+    ctx.lineTo(2.1, 6.5);
+    ctx.lineTo(-2.1, 6.5);
+    ctx.lineTo(-2.4, 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+  return ctx!.getImageData(0, 0, size, size);
+}
+
+/**
+ * Generates smooth great-circle waypoints between two [lon, lat] pairs.
+ * Splits cleanly across the antimeridian (±180°) if needed to avoid horizontal streaks.
+ */
+function buildGreatCircleSegments(
+  start: [number, number],
+  end: [number, number],
+  steps = 36,
+): [number, number][][] {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const deg = (r: number) => (r * 180) / Math.PI;
+
+  const lat1 = rad(start[1]);
+  const lon1 = rad(start[0]);
+  const lat2 = rad(end[1]);
+  const lon2 = rad(end[0]);
+
+  const dLat = lat2 - lat1;
+  const dLon = lon2 - lon1;
+  const a =
+    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  const d = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+
+  if (!Number.isFinite(d) || d < 1e-4) {
+    return [[start, end]];
+  }
+
+  const segments: [number, number][][] = [[]];
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const A = Math.sin((1 - f) * d) / Math.sin(d);
+    const B = Math.sin(f * d) / Math.sin(d);
+    const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
+    const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
+    const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+    const lat = deg(Math.atan2(z, Math.sqrt(x * x + y * y)));
+    const lon = deg(Math.atan2(y, x));
+
+    const currentSeg = segments[segments.length - 1];
+    if (currentSeg.length > 0 && Math.abs(lon - currentSeg[currentSeg.length - 1][0]) > 180) {
+      segments.push([[lon, lat]]);
+    } else {
+      currentSeg.push([lon, lat]);
+    }
+  }
+  return segments;
+}
+
+function buildAircraftFeatureCollection(aircraft: LiveAircraft[], nowMs: number) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: aircraft.map((ac) => {
+      const elapsedSec = Math.max(0, (nowMs - ac.updatedAt) / 1000);
+      const [lon, lat] = projectPosition(ac.lat, ac.lon, ac.groundSpeedKt, ac.trackDeg, elapsedSec, 45);
+      return {
+        type: 'Feature' as const,
+        properties: {
+          hex: ac.hex,
+          callsign: ac.callsign,
+          trackDeg: ac.trackDeg,
+          altitudeFt: ac.altitudeFt ?? null,
+          groundSpeedKt: ac.groundSpeedKt ?? null,
+        },
+        geometry: {
+          type: 'Point' as const,
+          coordinates: [lon, lat],
+        },
+      };
+    }),
+  };
+}
+
+function buildVesselsFeatureCollection(vessels: LiveVessel[], nowMs: number) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: vessels.map((v) => {
+      const heading = v.heading ?? v.cog ?? 0;
+      const elapsedSec = Math.max(0, (nowMs - v.updatedAt) / 1000);
+      const [lon, lat] = projectPosition(
+        v.lat,
+        v.lon,
+        v.sog,
+        v.cog ?? v.heading,
+        elapsedSec,
+        45,
+      );
+      return {
+        type: 'Feature' as const,
+        properties: {
+          mmsi: v.mmsi,
+          name: v.name,
+          heading,
+          sog: v.sog ?? null,
+          destination: v.destination ?? '',
+        },
+        geometry: {
+          type: 'Point' as const,
+          coordinates: [lon, lat],
+        },
+      };
+    }),
+  };
+}
+
+function buildSelectedRingGeoJson(
+  selectedAircraft: LiveAircraft | null,
+  selectedVessel: LiveVessel | null,
+  nowMs: number,
+) {
+  const features: Array<{
+    type: 'Feature';
+    properties: {kind: 'aircraft' | 'vessel'; color: string};
+    geometry: {type: 'Point'; coordinates: [number, number]};
+  }> = [];
+
+  if (selectedAircraft) {
+    const elapsedSec = Math.max(0, (nowMs - selectedAircraft.updatedAt) / 1000);
+    const coords = projectPosition(
+      selectedAircraft.lat,
+      selectedAircraft.lon,
+      selectedAircraft.groundSpeedKt,
+      selectedAircraft.trackDeg,
+      elapsedSec,
+      45,
+    );
+    features.push({
+      type: 'Feature',
+      properties: {kind: 'aircraft', color: '#fbbf24'},
+      geometry: {type: 'Point', coordinates: coords},
+    });
+  } else if (selectedVessel) {
+    const elapsedSec = Math.max(0, (nowMs - selectedVessel.updatedAt) / 1000);
+    const coords = projectPosition(
+      selectedVessel.lat,
+      selectedVessel.lon,
+      selectedVessel.sog,
+      selectedVessel.cog ?? selectedVessel.heading,
+      elapsedSec,
+      45,
+    );
+    features.push({
+      type: 'Feature',
+      properties: {kind: 'vessel', color: '#10b981'},
+      geometry: {type: 'Point', coordinates: coords},
+    });
+  }
+
+  return {type: 'FeatureCollection' as const, features};
+}
+
+function buildRouteGeoJson(
+  selectedAircraft: LiveAircraft | null,
+  route: AircraftEnrichment | null,
+  nowMs: number,
+) {
+  const lineFeatures: Array<{
+    type: 'Feature';
+    properties: {leg: 'completed' | 'remaining'};
+    geometry: {type: 'LineString'; coordinates: [number, number][]};
+  }> = [];
+  const pointFeatures: Array<{
+    type: 'Feature';
+    properties: {role: 'origin' | 'destination'; code: string; name: string};
+    geometry: {type: 'Point'; coordinates: [number, number]};
+  }> = [];
+
+  if (selectedAircraft && route) {
+    const elapsedSec = Math.max(0, (nowMs - selectedAircraft.updatedAt) / 1000);
+    const acCoords = projectPosition(
+      selectedAircraft.lat,
+      selectedAircraft.lon,
+      selectedAircraft.groundSpeedKt,
+      selectedAircraft.trackDeg,
+      elapsedSec,
+      45,
+    );
+
+    if (route.origin) {
+      const originCoords: [number, number] = [route.origin.lon, route.origin.lat];
+      pointFeatures.push({
+        type: 'Feature',
+        properties: {
+          role: 'origin',
+          code: route.origin.iata || route.origin.icao || 'DEP',
+          name: route.origin.name,
+        },
+        geometry: {type: 'Point', coordinates: originCoords},
+      });
+      for (const seg of buildGreatCircleSegments(originCoords, acCoords, 28)) {
+        lineFeatures.push({
+          type: 'Feature',
+          properties: {leg: 'completed'},
+          geometry: {type: 'LineString', coordinates: seg},
+        });
+      }
+    }
+
+    if (route.destination) {
+      const destCoords: [number, number] = [route.destination.lon, route.destination.lat];
+      pointFeatures.push({
+        type: 'Feature',
+        properties: {
+          role: 'destination',
+          code: route.destination.iata || route.destination.icao || 'ARR',
+          name: route.destination.name,
+        },
+        geometry: {type: 'Point', coordinates: destCoords},
+      });
+      for (const seg of buildGreatCircleSegments(acCoords, destCoords, 28)) {
+        lineFeatures.push({
+          type: 'Feature',
+          properties: {leg: 'remaining'},
+          geometry: {type: 'LineString', coordinates: seg},
+        });
+      }
+    }
+  }
+
+  return {
+    lines: {type: 'FeatureCollection' as const, features: lineFeatures},
+    points: {type: 'FeatureCollection' as const, features: pointFeatures},
+  };
+}
+
+export function AtlasMapCanvas({
+  countries,
+  radioStations,
+  cameras,
+  aircraft,
+  vessels,
+  earthquakes,
+  disasters,
+  airports,
+  ports,
+  cablesGeoJson,
+  powerPlants,
+  satellite,
+  selectedAircraft,
+  selectedVessel,
+  aircraftRoute,
+  onCenterChange,
+}: AtlasMapCanvasProps) {
+  const {language, isRtl, t} = useI18n();
+  const s = ATLAS_STRINGS[language];
+  const {isDark} = useTheme();
+  const mapStylePreset = usePreferencesStore((state) => state.mapStylePreset);
+  const showCoordinates = usePreferencesStore((state) => state.showMapCoordinates);
+
+  const layers = useAtlasStore((state) => state.layers);
+  const regionFilter = useAtlasStore((state) => state.regionFilter);
+  const selectedCountryCcn3 = useAtlasStore((state) => state.selectedCountryCcn3);
+  const flyToTarget = useAtlasStore((state) => state.flyToTarget);
+  const fitBoundsTarget = useAtlasStore((state) => state.fitBoundsTarget);
+  const selectCountry = useAtlasStore((state) => state.selectCountry);
+  const selectAircraft = useAtlasStore((state) => state.selectAircraft);
+  const selectVessel = useAtlasStore((state) => state.selectVessel);
+  const selectCameraId = useAtlasStore((state) => state.selectCameraId);
+  const selectEarthquake = useAtlasStore((state) => state.selectEarthquake);
+  const selectDisaster = useAtlasStore((state) => state.selectDisaster);
+  const selectAirport = useAtlasStore((state) => state.selectAirport);
+  const selectPort = useAtlasStore((state) => state.selectPort);
+  const selectPowerPlant = useAtlasStore((state) => state.selectPowerPlant);
+  const selectCable = useAtlasStore((state) => state.selectCable);
+  const selectSatellite = useAtlasStore((state) => state.selectSatellite);
+  const setInspectorTab = useAtlasStore((state) => state.setInspectorTab);
+  const playStation = useAtlasStore((state) => state.playStation);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const hoveredIdRef = useRef<string | null>(null);
+  const styleReadyRef = useRef(false);
+  const fallbackAttemptedRef = useRef(false);
+
+  const [pointerCoords, setPointerCoords] = useState<{lat: number; lng: number} | null>(null);
+  const [zoomLevel, setZoomLevel] = useState<number>(APP_CONFIG.defaultMapView.zoom);
+  const [hoveredCountryName, setHoveredCountryName] = useState<string | null>(null);
+  const [hoveredPointLabel, setHoveredPointLabel] = useState<string | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [styleRevision, setStyleRevision] = useState(0);
+
+  // Refs for smooth 1-second dead-reckoning animation without React re-renders
+  const aircraftRef = useRef<LiveAircraft[]>(aircraft);
+  const vesselsRef = useRef<LiveVessel[]>(vessels);
+  const selectedAircraftRef = useRef<LiveAircraft | null>(selectedAircraft);
+  const selectedVesselRef = useRef<LiveVessel | null>(selectedVessel);
+  const aircraftRouteRef = useRef<AircraftEnrichment | null>(aircraftRoute);
+  const layersRef = useRef(layers);
+
+  useEffect(() => {
+    aircraftRef.current = aircraft;
+  }, [aircraft]);
+  useEffect(() => {
+    vesselsRef.current = vessels;
+  }, [vessels]);
+  useEffect(() => {
+    selectedAircraftRef.current = selectedAircraft;
+  }, [selectedAircraft]);
+  useEffect(() => {
+    selectedVesselRef.current = selectedVessel;
+  }, [selectedVessel]);
+  useEffect(() => {
+    aircraftRouteRef.current = aircraftRoute;
+  }, [aircraftRoute]);
+  useEffect(() => {
+    layersRef.current = layers;
+  }, [layers]);
+
+  const regionCcn3Set = useMemo(() => {
+    if (regionFilter === 'all') return null;
+    const set = new Set<string>();
+    for (const c of countries) {
+      if (c.region === regionFilter && c.ccn3) {
+        set.add(c.ccn3);
+      }
+    }
+    return set;
+  }, [countries, regionFilter]);
+
+  const radioGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: radioStations
+        .filter((st) => st.geoLat !== null && st.geoLng !== null)
+        .map((st) => ({
+          type: 'Feature' as const,
+          properties: {
+            stationuuid: st.stationuuid,
+            name: st.name,
+            country: st.country,
+          },
+          geometry: {
+            type: 'Point' as const,
+            coordinates: [st.geoLng!, st.geoLat!],
+          },
+        })),
+    }),
+    [radioStations],
+  );
+
+  const camerasGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: cameras.map((cam) => ({
+        type: 'Feature' as const,
+        properties: {
+          id: cam.id,
+          name: cam.name,
+          kind: cam.kind,
+        },
+        geometry: {
+          type: 'Point' as const,
+          coordinates: [cam.lon, cam.lat],
+        },
+      })),
+    }),
+    [cameras],
+  );
+
+  const quakesGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: earthquakes.map((q) => ({
+        type: 'Feature' as const,
+        properties: {id: q.id, magnitude: q.magnitude, place: q.place},
+        geometry: {type: 'Point' as const, coordinates: [q.lon, q.lat]},
+      })),
+    }),
+    [earthquakes],
+  );
+
+  const disastersGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: disasters.map((d) => ({
+        type: 'Feature' as const,
+        properties: {id: d.id, title: d.title, categoryTitle: d.categoryTitle},
+        geometry: {type: 'Point' as const, coordinates: [d.lon, d.lat]},
+      })),
+    }),
+    [disasters],
+  );
+
+  const airportsGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: airports.map((a) => ({
+        type: 'Feature' as const,
+        properties: {id: a.id, name: a.name, code: a.iata ?? a.icao ?? ''},
+        geometry: {type: 'Point' as const, coordinates: [a.lon, a.lat]},
+      })),
+    }),
+    [airports],
+  );
+
+  const portsGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: ports.map((p) => ({
+        type: 'Feature' as const,
+        properties: {id: p.id, name: p.name},
+        geometry: {type: 'Point' as const, coordinates: [p.lon, p.lat]},
+      })),
+    }),
+    [ports],
+  );
+
+  const powerPlantsGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: powerPlants.map((p) => ({
+        type: 'Feature' as const,
+        properties: {id: p.id, name: p.name, capacityMw: p.capacityMw, fuel: p.primaryFuel},
+        geometry: {type: 'Point' as const, coordinates: [p.lon, p.lat]},
+      })),
+    }),
+    [powerPlants],
+  );
+
+  const issTrackGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: (satellite?.trackSegments ?? []).map((coords, i) => ({
+        type: 'Feature' as const,
+        properties: {idx: i},
+        geometry: {type: 'LineString' as const, coordinates: coords},
+      })),
+    }),
+    [satellite],
+  );
+
+  const issPosGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: satellite
+        ? [
+            {
+              type: 'Feature' as const,
+              properties: {name: satellite.name, altitudeKm: Math.round(satellite.altitudeKm)},
+              geometry: {type: 'Point' as const, coordinates: [satellite.lon, satellite.lat]},
+            },
+          ]
+        : [],
+    }),
+    [satellite],
+  );
+
+  const stationByIdRef = useRef(new Map<string, RadioStation>());
+  const cameraByIdRef = useRef(new Map<string, PublicCamera>());
+  const aircraftByHexRef = useRef(new Map<string, LiveAircraft>());
+  const vesselByMmsiRef = useRef(new Map<string, LiveVessel>());
+  const quakeByIdRef = useRef(new Map<string, EarthquakeEvent>());
+  const disasterByIdRef = useRef(new Map<string, NaturalDisasterEvent>());
+  const airportByIdRef = useRef(new Map<string, AirportFeature>());
+  const portByIdRef = useRef(new Map<string, PortFeature>());
+  const plantByIdRef = useRef(new Map<string, PowerPlantFeature>());
+  const satelliteRef = useRef<SatelliteState | null>(satellite);
+  const countryNamesRef = useRef(new Map<string, {en: string; ar: string}>());
+
+  useEffect(() => {
+    const map = new Map<string, RadioStation>();
+    for (const st of radioStations) map.set(st.stationuuid, st);
+    stationByIdRef.current = map;
+  }, [radioStations]);
+
+  useEffect(() => {
+    const map = new Map<string, PublicCamera>();
+    for (const cam of cameras) map.set(cam.id, cam);
+    cameraByIdRef.current = map;
+  }, [cameras]);
+
+  useEffect(() => {
+    const map = new Map<string, LiveAircraft>();
+    for (const ac of aircraft) map.set(ac.hex, ac);
+    aircraftByHexRef.current = map;
+  }, [aircraft]);
+
+  useEffect(() => {
+    const map = new Map<string, LiveVessel>();
+    for (const v of vessels) map.set(v.mmsi, v);
+    vesselByMmsiRef.current = map;
+  }, [vessels]);
+
+  useEffect(() => {
+    const map = new Map<string, EarthquakeEvent>();
+    for (const q of earthquakes) map.set(q.id, q);
+    quakeByIdRef.current = map;
+  }, [earthquakes]);
+
+  useEffect(() => {
+    const map = new Map<string, NaturalDisasterEvent>();
+    for (const d of disasters) map.set(d.id, d);
+    disasterByIdRef.current = map;
+  }, [disasters]);
+
+  useEffect(() => {
+    const map = new Map<string, AirportFeature>();
+    for (const a of airports) map.set(a.id, a);
+    airportByIdRef.current = map;
+  }, [airports]);
+
+  useEffect(() => {
+    const map = new Map<string, PortFeature>();
+    for (const p of ports) map.set(p.id, p);
+    portByIdRef.current = map;
+  }, [ports]);
+
+  useEffect(() => {
+    const map = new Map<string, PowerPlantFeature>();
+    for (const p of powerPlants) map.set(p.id, p);
+    plantByIdRef.current = map;
+  }, [powerPlants]);
+
+  useEffect(() => {
+    satelliteRef.current = satellite;
+  }, [satellite]);
+
+  useEffect(() => {
+    const map = new Map<string, {en: string; ar: string}>();
+    for (const c of countries) {
+      if (c.ccn3) map.set(c.ccn3, {en: c.nameCommon, ar: c.nameArabic});
+    }
+    countryNamesRef.current = map;
+  }, [countries]);
+
+  const syncDynamicSources = (map: MapLibreMap, nowMs: number) => {
+    if (!styleReadyRef.current) return;
+
+    const acSrc = map.getSource(AIRCRAFT_SOURCE_ID) as GeoJSONSource | undefined;
+    if (acSrc) {
+      acSrc.setData(
+        buildAircraftFeatureCollection(aircraftRef.current, nowMs) as unknown as GeoJSONSourceSpecification['data'],
+      );
+    }
+
+    const vesselSrc = map.getSource(VESSELS_SOURCE_ID) as GeoJSONSource | undefined;
+    if (vesselSrc) {
+      vesselSrc.setData(
+        buildVesselsFeatureCollection(vesselsRef.current, nowMs) as unknown as GeoJSONSourceSpecification['data'],
+      );
+    }
+
+    const ringSrc = map.getSource(SELECTED_RING_SOURCE_ID) as GeoJSONSource | undefined;
+    if (ringSrc) {
+      ringSrc.setData(
+        buildSelectedRingGeoJson(
+          selectedAircraftRef.current,
+          selectedVesselRef.current,
+          nowMs,
+        ) as unknown as GeoJSONSourceSpecification['data'],
+      );
+    }
+
+    const routeLineSrc = map.getSource(ROUTE_LINE_SOURCE_ID) as GeoJSONSource | undefined;
+    const routePointsSrc = map.getSource(ROUTE_POINTS_SOURCE_ID) as GeoJSONSource | undefined;
+    if (routeLineSrc && routePointsSrc) {
+      const routeData = buildRouteGeoJson(
+        selectedAircraftRef.current,
+        aircraftRouteRef.current,
+        nowMs,
+      );
+      routeLineSrc.setData(routeData.lines as unknown as GeoJSONSourceSpecification['data']);
+      routePointsSrc.setData(routeData.points as unknown as GeoJSONSourceSpecification['data']);
+    }
+  };
+
+  const attachOverlays = (map: MapLibreMap) => {
+    const worldGeoJson = getWorldCountriesGeoJson();
+    const nowMs = Date.now();
+
+    if (!map.hasImage(AIRCRAFT_ICON_ID)) {
+      map.addImage(AIRCRAFT_ICON_ID, createPlaneImage());
+    }
+    if (!map.hasImage(SHIP_ICON_ID)) {
+      map.addImage(SHIP_ICON_ID, createShipImage());
+    }
+
+    if (!map.getSource(COUNTRIES_SOURCE_ID)) {
+      map.addSource(COUNTRIES_SOURCE_ID, {
+        type: 'geojson',
+        data: worldGeoJson as unknown as GeoJSONSourceSpecification['data'],
+        promoteId: 'id',
+      });
+    }
+
+    if (!map.getLayer(COUNTRIES_FILL_LAYER)) {
+      map.addLayer({
+        id: COUNTRIES_FILL_LAYER,
+        type: 'fill',
+        source: COUNTRIES_SOURCE_ID,
+        paint: {
+          'fill-color': [
+            'case',
+            ['boolean', ['feature-state', 'selected'], false],
+            '#3b82f6',
+            ['boolean', ['feature-state', 'hover'], false],
+            '#22d3ee',
+            isDark ? '#141923' : '#d8e2ee',
+          ],
+          'fill-opacity': [
+            'case',
+            ['boolean', ['feature-state', 'selected'], false],
+            0.34,
+            ['boolean', ['feature-state', 'hover'], false],
+            0.22,
+            isDark ? 0.3 : 0.18,
+          ],
+        },
+      });
+    }
+
+    if (!map.getLayer(COUNTRIES_LINE_LAYER)) {
+      map.addLayer({
+        id: COUNTRIES_LINE_LAYER,
+        type: 'line',
+        source: COUNTRIES_SOURCE_ID,
+        paint: {
+          'line-color': isDark ? '#334155' : '#94a3b8',
+          'line-width': 0.7,
+          'line-opacity': 0.8,
+        },
+      });
+    }
+
+    if (!map.getLayer(COUNTRIES_SELECTED_LAYER)) {
+      map.addLayer({
+        id: COUNTRIES_SELECTED_LAYER,
+        type: 'line',
+        source: COUNTRIES_SOURCE_ID,
+        paint: {
+          'line-color': '#22d3ee',
+          'line-width': [
+            'case',
+            ['boolean', ['feature-state', 'selected'], false],
+            2,
+            ['boolean', ['feature-state', 'hover'], false],
+            1.4,
+            0,
+          ],
+        },
+      });
+    }
+
+    if (!map.getSource(RADIO_SOURCE_ID)) {
+      map.addSource(RADIO_SOURCE_ID, {
+        type: 'geojson',
+        data: radioGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+
+    if (!map.getLayer(RADIO_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: RADIO_CIRCLE_LAYER,
+        type: 'circle',
+        source: RADIO_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 3, 5, 5, 9, 7],
+          'circle-color': '#22d3ee',
+          'circle-opacity': 0.85,
+          'circle-stroke-width': 1.2,
+          'circle-stroke-color': '#0b0d11',
+        },
+      });
+    }
+
+    if (!map.getSource(CAMERAS_SOURCE_ID)) {
+      map.addSource(CAMERAS_SOURCE_ID, {
+        type: 'geojson',
+        data: camerasGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+
+    if (!map.getLayer(CAMERAS_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: CAMERAS_CIRCLE_LAYER,
+        type: 'circle',
+        source: CAMERAS_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 3.5, 6, 5.5, 11, 7.5],
+          'circle-color': '#a855f7',
+          'circle-opacity': 0.9,
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#0b0d11',
+        },
+      });
+    }
+
+    const initialRoute = buildRouteGeoJson(
+      selectedAircraftRef.current,
+      aircraftRouteRef.current,
+      nowMs,
+    );
+
+    if (!map.getSource(ROUTE_LINE_SOURCE_ID)) {
+      map.addSource(ROUTE_LINE_SOURCE_ID, {
+        type: 'geojson',
+        data: initialRoute.lines as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+
+    if (!map.getLayer(ROUTE_LINE_COMPLETED_LAYER)) {
+      map.addLayer({
+        id: ROUTE_LINE_COMPLETED_LAYER,
+        type: 'line',
+        source: ROUTE_LINE_SOURCE_ID,
+        filter: ['==', ['get', 'leg'], 'completed'],
+        layout: {'line-cap': 'round', 'line-join': 'round'},
+        paint: {
+          'line-color': '#fbbf24',
+          'line-width': 2.8,
+          'line-opacity': 0.92,
+        },
+      });
+    }
+
+    if (!map.getLayer(ROUTE_LINE_REMAINING_LAYER)) {
+      map.addLayer({
+        id: ROUTE_LINE_REMAINING_LAYER,
+        type: 'line',
+        source: ROUTE_LINE_SOURCE_ID,
+        filter: ['==', ['get', 'leg'], 'remaining'],
+        layout: {'line-cap': 'round', 'line-join': 'round'},
+        paint: {
+          'line-color': '#38bdf8',
+          'line-width': 2.2,
+          'line-dasharray': [2.5, 2],
+          'line-opacity': 0.88,
+        },
+      });
+    }
+
+    if (!map.getSource(ROUTE_POINTS_SOURCE_ID)) {
+      map.addSource(ROUTE_POINTS_SOURCE_ID, {
+        type: 'geojson',
+        data: initialRoute.points as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+
+    if (!map.getLayer(ROUTE_POINTS_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: ROUTE_POINTS_CIRCLE_LAYER,
+        type: 'circle',
+        source: ROUTE_POINTS_SOURCE_ID,
+        paint: {
+          'circle-radius': 6,
+          'circle-color': ['match', ['get', 'role'], 'origin', '#fbbf24', '#38bdf8'],
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#0b0d11',
+        },
+      });
+    }
+
+    if (!map.getLayer(ROUTE_POINTS_LABEL_LAYER)) {
+      map.addLayer({
+        id: ROUTE_POINTS_LABEL_LAYER,
+        type: 'symbol',
+        source: ROUTE_POINTS_SOURCE_ID,
+        layout: {
+          'text-field': ['get', 'code'],
+          'text-size': 11,
+          'text-offset': [0, 1.35],
+          'text-anchor': 'top',
+          'text-allow-overlap': true,
+        },
+        paint: {
+          'text-color': isDark ? '#f8fafc' : '#0f172a',
+          'text-halo-color': isDark ? '#090b10' : '#ffffff',
+          'text-halo-width': 1.6,
+        },
+      });
+    }
+
+    if (!map.getSource(SELECTED_RING_SOURCE_ID)) {
+      map.addSource(SELECTED_RING_SOURCE_ID, {
+        type: 'geojson',
+        data: buildSelectedRingGeoJson(
+          selectedAircraftRef.current,
+          selectedVesselRef.current,
+          nowMs,
+        ) as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+
+    if (!map.getLayer(SELECTED_RING_OUTER_LAYER)) {
+      map.addLayer({
+        id: SELECTED_RING_OUTER_LAYER,
+        type: 'circle',
+        source: SELECTED_RING_SOURCE_ID,
+        paint: {
+          'circle-radius': 20,
+          'circle-color': ['get', 'color'],
+          'circle-opacity': 0.16,
+          'circle-stroke-width': 2,
+          'circle-stroke-color': ['get', 'color'],
+        },
+      });
+    }
+
+    if (!map.getLayer(SELECTED_RING_INNER_LAYER)) {
+      map.addLayer({
+        id: SELECTED_RING_INNER_LAYER,
+        type: 'circle',
+        source: SELECTED_RING_SOURCE_ID,
+        paint: {
+          'circle-radius': 28,
+          'circle-color': 'transparent',
+          'circle-stroke-width': 1,
+          'circle-stroke-color': ['get', 'color'],
+          'circle-stroke-opacity': 0.45,
+        },
+      });
+    }
+
+    if (!map.getSource(VESSELS_SOURCE_ID)) {
+      map.addSource(VESSELS_SOURCE_ID, {
+        type: 'geojson',
+        data: buildVesselsFeatureCollection(
+          vesselsRef.current,
+          nowMs,
+        ) as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+
+    if (!map.getLayer(VESSELS_SYMBOL_LAYER)) {
+      map.addLayer({
+        id: VESSELS_SYMBOL_LAYER,
+        type: 'symbol',
+        source: VESSELS_SOURCE_ID,
+        layout: {
+          'icon-image': SHIP_ICON_ID,
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.42, 6, 0.62, 10, 0.85, 13, 1.05],
+          'icon-rotate': ['get', 'heading'],
+          'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      });
+    }
+
+    if (!map.getSource(AIRCRAFT_SOURCE_ID)) {
+      map.addSource(AIRCRAFT_SOURCE_ID, {
+        type: 'geojson',
+        data: buildAircraftFeatureCollection(
+          aircraftRef.current,
+          nowMs,
+        ) as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+
+    if (!map.getLayer(AIRCRAFT_SYMBOL_LAYER)) {
+      map.addLayer({
+        id: AIRCRAFT_SYMBOL_LAYER,
+        type: 'symbol',
+        source: AIRCRAFT_SOURCE_ID,
+        layout: {
+          'icon-image': AIRCRAFT_ICON_ID,
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.48, 6, 0.7, 10, 0.92, 13, 1.1],
+          'icon-rotate': ['get', 'trackDeg'],
+          'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      });
+    }
+
+    // Submarine cables
+    if (!map.getSource(CABLES_SOURCE_ID)) {
+      map.addSource(CABLES_SOURCE_ID, {
+        type: 'geojson',
+        data: (cablesGeoJson ?? {type: 'FeatureCollection', features: []}) as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(CABLES_LINE_LAYER)) {
+      map.addLayer({
+        id: CABLES_LINE_LAYER,
+        type: 'line',
+        source: CABLES_SOURCE_ID,
+        layout: {'line-cap': 'round', 'line-join': 'round'},
+        paint: {
+          'line-color': ['coalesce', ['get', 'color'], '#6366f1'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 1, 1.1, 5, 1.8, 9, 2.5],
+          'line-opacity': 0.72,
+        },
+      });
+    }
+
+    // Major Power Plants
+    if (!map.getSource(POWER_SOURCE_ID)) {
+      map.addSource(POWER_SOURCE_ID, {
+        type: 'geojson',
+        data: powerPlantsGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(POWER_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: POWER_CIRCLE_LAYER,
+        type: 'circle',
+        source: POWER_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['get', 'capacityMw'], 800, 3.2, 4000, 6.2, 12000, 9.5],
+          'circle-color': [
+            'match',
+            ['get', 'fuel'],
+            'Nuclear', '#a855f7',
+            'Hydro', '#38bdf8',
+            'Solar', '#facc15',
+            'Wind', '#34d399',
+            'Gas', '#fb923c',
+            'Coal', '#94a3b8',
+            '#eab308',
+          ],
+          'circle-opacity': 0.85,
+          'circle-stroke-width': 1,
+          'circle-stroke-color': '#090b10',
+        },
+      });
+    }
+
+    // Major Airports
+    if (!map.getSource(AIRPORTS_SOURCE_ID)) {
+      map.addSource(AIRPORTS_SOURCE_ID, {
+        type: 'geojson',
+        data: airportsGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(AIRPORTS_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: AIRPORTS_CIRCLE_LAYER,
+        type: 'circle',
+        source: AIRPORTS_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 2.5, 5, 4.5, 9, 6.5],
+          'circle-color': '#38bdf8',
+          'circle-opacity': 0.88,
+          'circle-stroke-width': 1.2,
+          'circle-stroke-color': '#082f49',
+        },
+      });
+    }
+
+    // Major Seaports
+    if (!map.getSource(PORTS_SOURCE_ID)) {
+      map.addSource(PORTS_SOURCE_ID, {
+        type: 'geojson',
+        data: portsGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(PORTS_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: PORTS_CIRCLE_LAYER,
+        type: 'circle',
+        source: PORTS_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 2.3, 5, 4.2, 9, 6],
+          'circle-color': '#14b8a6',
+          'circle-opacity': 0.88,
+          'circle-stroke-width': 1.2,
+          'circle-stroke-color': '#042f2e',
+        },
+      });
+    }
+
+    // Earthquakes (USGS)
+    if (!map.getSource(QUAKES_SOURCE_ID)) {
+      map.addSource(QUAKES_SOURCE_ID, {
+        type: 'geojson',
+        data: quakesGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(QUAKES_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: QUAKES_CIRCLE_LAYER,
+        type: 'circle',
+        source: QUAKES_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['get', 'magnitude'], 0, 3, 3, 6, 5, 11, 7, 18],
+          'circle-color': [
+            'interpolate',
+            ['linear'],
+            ['get', 'magnitude'],
+            1, '#facc15',
+            4, '#f97316',
+            6, '#e11d48',
+          ],
+          'circle-opacity': 0.72,
+          'circle-stroke-width': 1.4,
+          'circle-stroke-color': '#fff1f2',
+        },
+      });
+    }
+
+    // Natural Disasters (NASA EONET)
+    if (!map.getSource(DISASTERS_SOURCE_ID)) {
+      map.addSource(DISASTERS_SOURCE_ID, {
+        type: 'geojson',
+        data: disastersGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(DISASTERS_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: DISASTERS_CIRCLE_LAYER,
+        type: 'circle',
+        source: DISASTERS_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 5.5, 6, 8.5],
+          'circle-color': '#f97316',
+          'circle-opacity': 0.88,
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#fef08a',
+        },
+      });
+    }
+
+    // Live ISS Satellite & Orbital Track
+    if (!map.getSource(ISS_TRACK_SOURCE_ID)) {
+      map.addSource(ISS_TRACK_SOURCE_ID, {
+        type: 'geojson',
+        data: issTrackGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(ISS_TRACK_LINE_LAYER)) {
+      map.addLayer({
+        id: ISS_TRACK_LINE_LAYER,
+        type: 'line',
+        source: ISS_TRACK_SOURCE_ID,
+        layout: {'line-cap': 'round', 'line-join': 'round'},
+        paint: {
+          'line-color': '#22d3ee',
+          'line-width': 2.2,
+          'line-dasharray': [3, 2],
+          'line-opacity': 0.85,
+        },
+      });
+    }
+    if (!map.getSource(ISS_POS_SOURCE_ID)) {
+      map.addSource(ISS_POS_SOURCE_ID, {
+        type: 'geojson',
+        data: issPosGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(ISS_POS_HALO_LAYER)) {
+      map.addLayer({
+        id: ISS_POS_HALO_LAYER,
+        type: 'circle',
+        source: ISS_POS_SOURCE_ID,
+        paint: {
+          'circle-radius': 18,
+          'circle-color': '#22d3ee',
+          'circle-opacity': 0.18,
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#67e8f9',
+        },
+      });
+    }
+    if (!map.getLayer(ISS_POS_DOT_LAYER)) {
+      map.addLayer({
+        id: ISS_POS_DOT_LAYER,
+        type: 'circle',
+        source: ISS_POS_SOURCE_ID,
+        paint: {
+          'circle-radius': 6.5,
+          'circle-color': '#cffafe',
+          'circle-stroke-width': 2.5,
+          'circle-stroke-color': '#0891b2',
+        },
+      });
+    }
+
+    styleReadyRef.current = true;
+    setStyleRevision((r) => r + 1);
+  };
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    styleReadyRef.current = false;
+    fallbackAttemptedRef.current = false;
+    setMapError(null);
+
+    try {
+      ensureMapLibreWorker();
+      const style = resolveMapStyle(mapStylePreset, isDark);
+      const map = new MapLibreMap({
+        container,
+        style,
+        center: [APP_CONFIG.defaultMapView.longitude, APP_CONFIG.defaultMapView.latitude],
+        zoom: APP_CONFIG.defaultMapView.zoom,
+        minZoom: 1,
+        maxZoom: 16,
+        attributionControl: false,
+        renderWorldCopies: true,
+      });
+
+      map.addControl(
+        new AttributionControl({
+          compact: false,
+          customAttribution: `${MAP_STYLE_PRESETS[mapStylePreset].attribution} · Natural Earth · Digitraffic AIS · ADSBDB`,
+        }),
+        'bottom-right',
+      );
+
+      map.addControl(
+        new NavigationControl({
+          visualizePitch: false,
+          showCompass: true,
+        }),
+        'bottom-right',
+      );
+
+      const emitCenter = () => {
+        const center = map.getCenter();
+        const bounds = map.getBounds();
+        setZoomLevel(map.getZoom());
+        onCenterChange({
+          lat: center.lat,
+          lon: center.lng,
+          zoom: map.getZoom(),
+          bbox: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()],
+        });
+      };
+
+      map.on('load', () => {
+        attachOverlays(map);
+        emitCenter();
+      });
+
+      map.on('error', (event) => {
+        const msg = event?.error instanceof Error ? event.error.message : String(event?.error ?? '');
+        const lower = msg.toLowerCase();
+        if (lower.includes('worker')) {
+          setMapError(msg || t.map.unavailableDefault);
+          return;
+        }
+        if (
+          mapStylePreset !== 'graticule' &&
+          !fallbackAttemptedRef.current &&
+          !styleReadyRef.current
+        ) {
+          fallbackAttemptedRef.current = true;
+          map.setStyle(resolveMapStyle('graticule', isDark));
+          map.once('styledata', () => attachOverlays(map));
+        }
+      });
+
+      map.on('moveend', emitCenter);
+
+      map.on('mousemove', (event) => {
+        setPointerCoords({lat: event.lngLat.lat, lng: event.lngLat.lng});
+      });
+
+      map.on('mousemove', COUNTRIES_FILL_LAYER, (event: MapLayerMouseEvent) => {
+        const feature = event.features?.[0];
+        const fid = feature?.properties?.id ? String(feature.properties.id) : null;
+        if (!fid) return;
+
+        map.getCanvas().style.cursor = 'pointer';
+        if (hoveredIdRef.current && hoveredIdRef.current !== fid) {
+          map.setFeatureState({source: COUNTRIES_SOURCE_ID, id: hoveredIdRef.current}, {hover: false});
+        }
+        hoveredIdRef.current = fid;
+        map.setFeatureState({source: COUNTRIES_SOURCE_ID, id: fid}, {hover: true});
+
+        const localized = countryNamesRef.current.get(fid);
+        const fallbackName = String(feature?.properties?.name ?? fid);
+        setHoveredCountryName(localized ? (isRtl ? localized.ar : localized.en) : fallbackName);
+      });
+
+      map.on('mouseleave', COUNTRIES_FILL_LAYER, () => {
+        map.getCanvas().style.cursor = '';
+        if (hoveredIdRef.current) {
+          map.setFeatureState({source: COUNTRIES_SOURCE_ID, id: hoveredIdRef.current}, {hover: false});
+          hoveredIdRef.current = null;
+        }
+        setHoveredCountryName(null);
+      });
+
+      const bindPointHover = (
+        layerId: string,
+        getLabel: (props: Record<string, unknown>) => string,
+      ) => {
+        map.on('mouseenter', layerId, (event: MapLayerMouseEvent) => {
+          map.getCanvas().style.cursor = 'pointer';
+          const props = (event.features?.[0]?.properties ?? {}) as Record<string, unknown>;
+          setHoveredPointLabel(getLabel(props));
+        });
+        map.on('mouseleave', layerId, () => {
+          map.getCanvas().style.cursor = '';
+          setHoveredPointLabel(null);
+        });
+      };
+
+      bindPointHover(RADIO_CIRCLE_LAYER, (props) => `📻 ${String(props.name ?? 'Radio')}`);
+      bindPointHover(CAMERAS_CIRCLE_LAYER, (props) => `📷 ${String(props.name ?? 'Camera')}`);
+      bindPointHover(QUAKES_CIRCLE_LAYER, (props) => `🌐 M ${Number(props.magnitude ?? 0).toFixed(1)} · ${String(props.place ?? '')}`);
+      bindPointHover(DISASTERS_CIRCLE_LAYER, (props) => `🔥 ${String(props.categoryTitle ?? '')} · ${String(props.title ?? '')}`);
+      bindPointHover(AIRPORTS_CIRCLE_LAYER, (props) => `🛫 ${String(props.code ?? '')} ${String(props.name ?? 'Airport')}`.trim());
+      bindPointHover(PORTS_CIRCLE_LAYER, (props) => `⚓ ${String(props.name ?? 'Seaport')}`);
+      bindPointHover(POWER_CIRCLE_LAYER, (props) => `⚡ ${String(props.name ?? 'Plant')} · ${Number(props.capacityMw ?? 0)} MW (${String(props.fuel ?? '')})`);
+      bindPointHover(ISS_POS_DOT_LAYER, (props) => `🛰 ${String(props.name ?? 'ISS')} · ${Number(props.altitudeKm ?? 408)} km`);
+      bindPointHover(CABLES_LINE_LAYER, (props) => `🔌 ${String(props.name ?? 'Submarine Cable')}`);
+      bindPointHover(AIRCRAFT_SYMBOL_LAYER, (props) => {
+        const callsign = String(props.callsign ?? 'Aircraft');
+        const alt = typeof props.altitudeFt === 'number' ? `${formatNumber(props.altitudeFt)} ft` : '';
+        const spd =
+          typeof props.groundSpeedKt === 'number' ? `${formatNumber(props.groundSpeedKt)} kt` : '';
+        return [`✈ ${callsign}`, alt, spd].filter(Boolean).join(' · ');
+      });
+      bindPointHover(VESSELS_SYMBOL_LAYER, (props) => {
+        const name = String(props.name ?? 'Vessel');
+        const dest = String(props.destination ?? '').trim();
+        const sog = typeof props.sog === 'number' ? `${props.sog.toFixed(1)} kt` : '';
+        return [`🚢 ${name}`, dest ? `→ ${dest}` : '', sog].filter(Boolean).join(' · ');
+      });
+
+      map.on('click', (event) => {
+        const pad = 8;
+        const hitBox: [[number, number], [number, number]] = [
+          [event.point.x - pad, event.point.y - pad],
+          [event.point.x + pad, event.point.y + pad],
+        ];
+
+        const entityLayers = [
+          ISS_POS_DOT_LAYER,
+          ISS_POS_HALO_LAYER,
+          AIRCRAFT_SYMBOL_LAYER,
+          VESSELS_SYMBOL_LAYER,
+          QUAKES_CIRCLE_LAYER,
+          DISASTERS_CIRCLE_LAYER,
+          CAMERAS_CIRCLE_LAYER,
+          RADIO_CIRCLE_LAYER,
+          AIRPORTS_CIRCLE_LAYER,
+          PORTS_CIRCLE_LAYER,
+          POWER_CIRCLE_LAYER,
+          CABLES_LINE_LAYER,
+        ].filter((layerId) => Boolean(map.getLayer(layerId)));
+        const entityHits =
+          entityLayers.length > 0 ? map.queryRenderedFeatures(hitBox, {layers: entityLayers}) : [];
+
+        if (entityHits.length > 0) {
+          const issHit = entityHits.find(
+            (h) => h.layer.id === ISS_POS_DOT_LAYER || h.layer.id === ISS_POS_HALO_LAYER,
+          );
+          if (issHit && satelliteRef.current) {
+            selectSatellite(satelliteRef.current);
+            return;
+          }
+          const acHit = entityHits.find((h) => h.layer.id === AIRCRAFT_SYMBOL_LAYER);
+          if (acHit) {
+            const ac = aircraftByHexRef.current.get(String(acHit.properties?.hex ?? ''));
+            if (ac) {
+              selectAircraft(ac);
+              return;
+            }
+          }
+          const vesselHit = entityHits.find((h) => h.layer.id === VESSELS_SYMBOL_LAYER);
+          if (vesselHit) {
+            const v = vesselByMmsiRef.current.get(String(vesselHit.properties?.mmsi ?? ''));
+            if (v) {
+              selectVessel(v);
+              return;
+            }
+          }
+          const quakeHit = entityHits.find((h) => h.layer.id === QUAKES_CIRCLE_LAYER);
+          if (quakeHit) {
+            const q = quakeByIdRef.current.get(String(quakeHit.properties?.id ?? ''));
+            if (q) {
+              selectEarthquake(q);
+              return;
+            }
+          }
+          const disHit = entityHits.find((h) => h.layer.id === DISASTERS_CIRCLE_LAYER);
+          if (disHit) {
+            const d = disasterByIdRef.current.get(String(disHit.properties?.id ?? ''));
+            if (d) {
+              selectDisaster(d);
+              return;
+            }
+          }
+          const camHit = entityHits.find((h) => h.layer.id === CAMERAS_CIRCLE_LAYER);
+          if (camHit) {
+            const id = String(camHit.properties?.id ?? '');
+            if (id && cameraByIdRef.current.has(id)) {
+              setInspectorTab('cameras');
+              selectCameraId(id);
+              return;
+            }
+          }
+          const radioHit = entityHits.find((h) => h.layer.id === RADIO_CIRCLE_LAYER);
+          if (radioHit) {
+            const st = stationByIdRef.current.get(String(radioHit.properties?.stationuuid ?? ''));
+            if (st) {
+              playStation(st);
+              return;
+            }
+          }
+          const apHit = entityHits.find((h) => h.layer.id === AIRPORTS_CIRCLE_LAYER);
+          if (apHit) {
+            const ap = airportByIdRef.current.get(String(apHit.properties?.id ?? ''));
+            if (ap) {
+              selectAirport(ap);
+              return;
+            }
+          }
+          const portHit = entityHits.find((h) => h.layer.id === PORTS_CIRCLE_LAYER);
+          if (portHit) {
+            const p = portByIdRef.current.get(String(portHit.properties?.id ?? ''));
+            if (p) {
+              selectPort(p);
+              return;
+            }
+          }
+          const ppHit = entityHits.find((h) => h.layer.id === POWER_CIRCLE_LAYER);
+          if (ppHit) {
+            const p = plantByIdRef.current.get(String(ppHit.properties?.id ?? ''));
+            if (p) {
+              selectPowerPlant(p);
+              return;
+            }
+          }
+          const cableHit = entityHits.find((h) => h.layer.id === CABLES_LINE_LAYER);
+          if (cableHit) {
+            selectCable({
+              id: String(cableHit.properties?.id ?? ''),
+              name: String(cableHit.properties?.name ?? 'Submarine Cable'),
+              color: String(cableHit.properties?.color ?? '#6366f1'),
+              featureId: String(cableHit.properties?.feature_id ?? ''),
+            });
+            return;
+          }
+        }
+
+        if (map.getLayer(COUNTRIES_FILL_LAYER)) {
+          const countryHits = map.queryRenderedFeatures(event.point, {
+            layers: [COUNTRIES_FILL_LAYER],
+          });
+          const ccn3 = String(countryHits[0]?.properties?.id ?? '');
+          if (ccn3) {
+            selectCountry(ccn3, 'info');
+          }
+        }
+      });
+
+      mapRef.current = map;
+      return () => {
+        map.remove();
+        mapRef.current = null;
+        styleReadyRef.current = false;
+      };
+    } catch (error) {
+      setMapError(error instanceof Error ? error.message : t.map.unavailableDefault);
+      return undefined;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapStylePreset, isDark]);
+
+  // Keep radio & camera GeoJSON synced
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const radioSrc = map.getSource(RADIO_SOURCE_ID) as GeoJSONSource | undefined;
+    radioSrc?.setData(radioGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [radioGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const camSrc = map.getSource(CAMERAS_SOURCE_ID) as GeoJSONSource | undefined;
+    camSrc?.setData(camerasGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [camerasGeoJson, styleRevision]);
+
+  // Keep new Turn 9 overlay GeoJSON sources synced
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(QUAKES_SOURCE_ID) as GeoJSONSource | undefined)?.setData(quakesGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [quakesGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(DISASTERS_SOURCE_ID) as GeoJSONSource | undefined)?.setData(disastersGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [disastersGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(AIRPORTS_SOURCE_ID) as GeoJSONSource | undefined)?.setData(airportsGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [airportsGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(PORTS_SOURCE_ID) as GeoJSONSource | undefined)?.setData(portsGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [portsGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(POWER_SOURCE_ID) as GeoJSONSource | undefined)?.setData(powerPlantsGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [powerPlantsGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(CABLES_SOURCE_ID) as GeoJSONSource | undefined)?.setData(
+      (cablesGeoJson ?? {type: 'FeatureCollection', features: []}) as unknown as GeoJSONSourceSpecification['data'],
+    );
+  }, [cablesGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(ISS_TRACK_SOURCE_ID) as GeoJSONSource | undefined)?.setData(issTrackGeoJson as unknown as GeoJSONSourceSpecification['data']);
+    (map.getSource(ISS_POS_SOURCE_ID) as GeoJSONSource | undefined)?.setData(issPosGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [issPosGeoJson, issTrackGeoJson, styleRevision]);
+
+  // Sync aircraft, vessels, selected ring, and route line immediately when data changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    syncDynamicSources(map, Date.now());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aircraft, vessels, selectedAircraft, selectedVessel, aircraftRoute, styleRevision]);
+
+  // Smooth 1-second dead-reckoning motion for live aircraft & vessels (zero React re-renders!)
+  useEffect(() => {
+    if (!layers.aircraft && !layers.ships) return;
+    const id = globalThis.setInterval(() => {
+      const map = mapRef.current;
+      if (!map || !styleReadyRef.current) return;
+      if (
+        aircraftRef.current.length === 0 &&
+        vesselsRef.current.length === 0 &&
+        !selectedAircraftRef.current &&
+        !selectedVesselRef.current
+      ) {
+        return;
+      }
+      syncDynamicSources(map, Date.now());
+    }, 1000);
+    return () => globalThis.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layers.aircraft, layers.ships]);
+
+  // Layer visibility toggles
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+
+    const setVis = (id: string, visible: boolean) => {
+      if (map.getLayer(id)) {
+        map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+      }
+    };
+
+    setVis(COUNTRIES_FILL_LAYER, layers.boundaries);
+    setVis(COUNTRIES_LINE_LAYER, layers.boundaries);
+    setVis(COUNTRIES_SELECTED_LAYER, layers.boundaries);
+    setVis(RADIO_CIRCLE_LAYER, layers.radio);
+    setVis(CAMERAS_CIRCLE_LAYER, layers.cameras);
+    setVis(AIRCRAFT_SYMBOL_LAYER, layers.aircraft);
+    setVis(VESSELS_SYMBOL_LAYER, layers.ships);
+    setVis(QUAKES_CIRCLE_LAYER, layers.earthquakes);
+    setVis(DISASTERS_CIRCLE_LAYER, layers.disasters);
+    setVis(AIRPORTS_CIRCLE_LAYER, layers.airports);
+    setVis(PORTS_CIRCLE_LAYER, layers.ports);
+    setVis(POWER_CIRCLE_LAYER, layers.powerPlants);
+    setVis(CABLES_LINE_LAYER, layers.cables);
+    setVis(ISS_TRACK_LINE_LAYER, layers.satellites);
+    setVis(ISS_POS_HALO_LAYER, layers.satellites);
+    setVis(ISS_POS_DOT_LAYER, layers.satellites);
+  }, [layers, styleRevision]);
+
+  // Highlight selected country polygon & apply region filter
+  const prevSelectedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current || !map.getSource(COUNTRIES_SOURCE_ID)) return;
+
+    if (prevSelectedRef.current && prevSelectedRef.current !== selectedCountryCcn3) {
+      map.setFeatureState(
+        {source: COUNTRIES_SOURCE_ID, id: prevSelectedRef.current},
+        {selected: false},
+      );
+    }
+    if (selectedCountryCcn3) {
+      map.setFeatureState(
+        {source: COUNTRIES_SOURCE_ID, id: selectedCountryCcn3},
+        {selected: true},
+      );
+    }
+    prevSelectedRef.current = selectedCountryCcn3;
+  }, [selectedCountryCcn3, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current || !map.getLayer(COUNTRIES_FILL_LAYER)) return;
+
+    if (!regionCcn3Set || regionCcn3Set.size === 0) {
+      map.setFilter(COUNTRIES_FILL_LAYER, null);
+      map.setFilter(COUNTRIES_LINE_LAYER, null);
+      return;
+    }
+
+    const filterExpr: unknown[] = ['in', ['get', 'id'], ['literal', Array.from(regionCcn3Set)]];
+    map.setFilter(COUNTRIES_FILL_LAYER, filterExpr as never);
+    map.setFilter(COUNTRIES_LINE_LAYER, filterExpr as never);
+  }, [regionCcn3Set, styleRevision]);
+
+  // Handle imperative flyTo requests (search, reset, neighbor click, corridor hub)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !flyToTarget) return;
+    map.flyTo({
+      center: [flyToTarget.longitude, flyToTarget.latitude],
+      zoom: flyToTarget.zoom,
+      duration: 900,
+    });
+  }, [flyToTarget]);
+
+  // Handle imperative fitBounds requests (Focus full flight route)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !fitBoundsTarget) return;
+    map.fitBounds(fitBoundsTarget.bounds, {
+      padding: fitBoundsTarget.padding ?? 72,
+      maxZoom: 8,
+      duration: 900,
+    });
+  }, [fitBoundsTarget]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => mapRef.current?.resize());
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-background">
+      <div
+        ref={containerRef}
+        dir="ltr"
+        className="h-full w-full"
+        aria-label="Global Pulse Interactive World Atlas"
+      />
+
+      {mapError && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/85 p-6 text-center">
+          <p className="text-sm text-muted-foreground">{mapError}</p>
+        </div>
+      )}
+
+      {(hoveredPointLabel || hoveredCountryName) && (
+        <div className="pointer-events-none absolute bottom-20 start-4 z-10 max-w-[90vw] truncate rounded-md border border-border bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md">
+          {hoveredPointLabel ?? hoveredCountryName}
+        </div>
+      )}
+
+      {showCoordinates && (
+        <div
+          dir="ltr"
+          className="pointer-events-none absolute bottom-3 left-3 z-10 hidden items-center gap-2 rounded border border-border bg-card/85 px-2.5 py-1 font-mono text-[11px] text-muted-foreground backdrop-blur-sm tabular-nums md:flex"
+        >
+          <span>
+            {pointerCoords
+              ? `${formatCoordinate(pointerCoords.lat, 'lat', 2)}  ${formatCoordinate(pointerCoords.lng, 'lng', 2)}`
+              : s.clickCountryHint}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>z{zoomLevel.toFixed(1)}</span>
+        </div>
+      )}
+    </div>
+  );
+}

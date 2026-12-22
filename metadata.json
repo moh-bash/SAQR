@@ -1,0 +1,6 @@
+{
+  "name": "Global Pulse",
+  "description": "An open-source, frontend-only global data observatory combining independent public APIs and open datasets with MapLibre GL JS and Apache ECharts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,305 @@
+export type AtlasLayerId =
+  | 'boundaries'
+  | 'aircraft'
+  | 'ships'
+  | 'radio'
+  | 'cameras'
+  | 'earthquakes'
+  | 'disasters'
+  | 'airports'
+  | 'ports'
+  | 'satellites'
+  | 'cables'
+  | 'powerPlants'
+  | 'labels';
+
+export type RegionFilter = 'all' | 'Africa' | 'Americas' | 'Asia' | 'Europe' | 'Oceania';
+
+export type InspectorPanelTab = 'info' | 'economy' | 'news' | 'radio' | 'cameras';
+
+export type ActiveSidePanel = 'none' | 'layers' | 'filters' | 'settings' | 'sources';
+
+export interface CountryProfile {
+  cca2: string;
+  cca3: string;
+  ccn3: string;
+  nameCommon: string;
+  nameOfficial: string;
+  nameArabic: string;
+  capital: string[];
+  region: string;
+  subregion: string;
+  population: number;
+  area: number;
+  languages: string[];
+  currencies: {code: string; name: string; symbol: string}[];
+  timezones: string[];
+  latlng: [number, number];
+  borders: string[];
+  flagPng: string;
+  flagSvg: string;
+  flagAlt: string;
+  independent: boolean;
+  unMember: boolean;
+  landlocked: boolean;
+  callingCodes: string[];
+  tld: string[];
+  cioc: string;
+  demonym: string;
+  googleMapsUrl?: string;
+}
+
+export interface CountryWikidataProfile {
+  headOfState: string | null;
+  headOfGovernment: string | null;
+  drivingSide: string | null;
+  governmentForm: string | null;
+  nationalAnthem: string | null;
+  motto: string | null;
+  inceptionDate: string | null;
+  officialWebsite: string | null;
+  capitalLocalized: string | null;
+  continentLocalized: string | null;
+  wikidataPopulation: number | null;
+  wikidataArea: number | null;
+  coatOfArmsUrl: string | null;
+  wikipediaSummary: string | null;
+  wikipediaUrl: string | null;
+}
+
+export interface WorldBankMetric {
+  id: string;
+  labelKey:
+    | 'gdp'
+    | 'gdpPerCapita'
+    | 'gdpGrowth'
+    | 'inflation'
+    | 'unemployment'
+    | 'exportsPctGdp'
+    | 'lifeExpectancy'
+    | 'internetUsers'
+    | 'urbanPopulation';
+  value: number | null;
+  year: string | null;
+  unit: 'usd' | 'percent' | 'years';
+}
+
+export interface RadioStation {
+  stationuuid: string;
+  name: string;
+  url: string;
+  urlResolved: string;
+  homepage: string;
+  favicon: string;
+  tags: string[];
+  country: string;
+  countrycode: string;
+  state: string;
+  language: string;
+  codec: string;
+  bitrate: number;
+  votes: number;
+  clickcount: number;
+  geoLat: number | null;
+  geoLng: number | null;
+}
+
+export interface LiveAircraft {
+  hex: string;
+  callsign: string;
+  lat: number;
+  lon: number;
+  altitudeFt: number | null;
+  groundSpeedKt: number | null;
+  verticalRateFpm: number | null;
+  trackDeg: number;
+  squawk: string | null;
+  category: string | null;
+  aircraftType: string | null;
+  registration: string | null;
+  updatedAt: number;
+  source: 'adsb.fi' | 'adsb.lol' | 'opensky';
+}
+
+export interface AirportWaypoint {
+  name: string;
+  iata: string;
+  icao: string;
+  municipality: string;
+  country: string;
+  countryIso: string;
+  lat: number;
+  lon: number;
+}
+
+export interface AircraftEnrichment {
+  airlineName: string | null;
+  airlineCountry: string | null;
+  origin: AirportWaypoint | null;
+  destination: AirportWaypoint | null;
+  aircraftModel: string | null;
+  manufacturer: string | null;
+  registration: string | null;
+  registeredOwner: string | null;
+  ownerCountry: string | null;
+  photoThumbnailUrl: string | null;
+}
+
+export interface LiveVessel {
+  mmsi: string;
+  name: string;
+  lat: number;
+  lon: number;
+  sog: number | null;
+  cog: number | null;
+  heading: number | null;
+  shipTypeCode: number | null;
+  shipType: string | null;
+  navStatusCode: number | null;
+  destination: string | null;
+  eta: string | null;
+  imo: string | null;
+  callSign: string | null;
+  draughtM: number | null;
+  lengthM: number | null;
+  beamM: number | null;
+  updatedAt: number;
+  source: 'openwaters' | 'digitraffic';
+}
+
+export interface PublicCamera {
+  id: string;
+  name: string;
+  countryCode: string;
+  lat: number;
+  lon: number;
+  kind: 'hls' | 'mp4' | 'mjpeg' | 'image';
+  streamUrl: string;
+  previewImageUrl: string | null;
+  attribution: string;
+  updatedAt: string | null;
+  sourceId: 'tfl-jamcams' | 'digitraffic-weathercams' | 'sg-lta-traffic' | 'live-env-streams';
+}
+
+export interface EarthquakeEvent {
+  id: string;
+  magnitude: number;
+  place: string;
+  time: number;
+  depthKm: number;
+  lat: number;
+  lon: number;
+  url: string;
+  tsunami: boolean;
+  alert: string | null;
+}
+
+export interface NaturalDisasterEvent {
+  id: string;
+  title: string;
+  categoryId: string;
+  categoryTitle: string;
+  date: string;
+  lat: number;
+  lon: number;
+  url: string;
+}
+
+export interface CountryWeather {
+  temperatureC: number;
+  humidityPct: number;
+  windSpeedKmh: number;
+  pressureHpa: number;
+  weatherCode: number;
+  tempMaxC: number | null;
+  tempMinC: number | null;
+  usAqi: number | null;
+  pm25: number | null;
+  pm10: number | null;
+  ozone: number | null;
+  no2: number | null;
+  updatedAt: string | null;
+}
+
+export interface CountryNewsItem {
+  pageid: number;
+  title: string;
+  snippet: string;
+  timestamp: string;
+  url: string;
+  sourceName: string;
+}
+
+export interface AirportFeature {
+  id: string;
+  name: string;
+  iata: string | null;
+  icao: string | null;
+  type: string;
+  scalerank: number;
+  wikipedia: string | null;
+  lat: number;
+  lon: number;
+}
+
+export interface PortFeature {
+  id: string;
+  name: string;
+  scalerank: number;
+  website: string | null;
+  lat: number;
+  lon: number;
+}
+
+export interface SubmarineCableFeature {
+  id: string;
+  name: string;
+  color: string;
+  featureId: string;
+}
+
+export interface PowerPlantFeature {
+  id: string;
+  name: string;
+  countryCode: string;
+  countryName: string;
+  capacityMw: number;
+  primaryFuel: string;
+  owner: string | null;
+  commissioningYear: number | null;
+  url: string | null;
+  lat: number;
+  lon: number;
+}
+
+export interface SatelliteState {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  altitudeKm: number;
+  velocityKmh: number;
+  visibility: string;
+  footprintKm: number;
+  timestamp: number;
+  trackSegments: Array<Array<[number, number]>>;
+}
+
+export type StreamConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
+
+export interface SelectedEntity {
+  kind:
+    | 'country'
+    | 'aircraft'
+    | 'vessel'
+    | 'station'
+    | 'camera'
+    | 'earthquake'
+    | 'disaster'
+    | 'airport'
+    | 'port'
+    | 'powerPlant'
+    | 'cable'
+    | 'satellite';
+  id: string;
+}
