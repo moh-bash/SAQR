@@ -1,82 +1,60 @@
-# Global Pulse
+# SAQR صقر — Live Global Observatory
 
-**Global Pulse** is an open-source, frontend-only global data observatory designed to bring independent public APIs and open datasets together into a single geospatial and analytical interface.
+**SAQR صقر** is an open-source, frontend-only, bilingual (`AR` RTL / `EN` LTR) live global observatory that brings independent public APIs and open datasets together into a single interactive 2D / 3D map interface.
 
-> **Current Stage:** Phase 01 — Project Foundation. External live API integrations are intentionally unlinked in this phase, and no simulated or fabricated statistics are displayed.
+> **Architecture:** 100% browser-only, zero custom backend, zero private database, zero server-side proxy, zero embedded API keys, and zero fabricated telemetry.
 
-## Objectives
+## Core Features
 
-- Provide a unified, browser-only interface for exploring open global datasets across geography, demographics, aviation, publicly mapped cameras, infrastructure, and socioeconomic indicators.
-- Maintain strict architectural transparency: zero custom backend, zero private database, zero server-side proxy, and zero fabricated telemetry.
-- Isolate every external provider inside its own schema-validated adapter so new sources can be added independently without coupling unrelated features.
-- Preserve clear licensing, attribution, and browser CORS constraints for every dataset.
+- **Interactive 2D Map & 3D Globe:** Switch seamlessly between flat Mercator and 3D Globe projections powered by **MapLibre GL JS v6**, with clean antimeridian polygon splitting (no Russia/Fiji horizontal seam artifacts).
+- **Advanced Multi-Layer Observatory:**
+  - Click-to-toggle layer cards (no cluttered switches), per-layer opacity sliders, multi-layer activation, saved custom layer presets, time window selector (`1h / 24h / 7d / 30d`), region/country filter, interactive map legend, and live result counts.
+- **Solar Terminator (Day/Night):** Real-time UTC solar shadow computed entirely locally in the browser with zero API calls.
+- **Live Weather, Radar, Wind & Air Quality:**
+  - Animated global cloud/rain radar via **RainViewer** with timeline playback controls.
+  - Live wind vectors, dust concentration, PM2.5, temperature, and European AQI grid via **Open-Meteo**.
+- **Live Aviation & Maritime:**
+  - Multi-point viewport aircraft coverage (**airplanes.live / ADS-B**), route enrichment, smooth dead-reckoning interpolation, and great-circle flight paths.
+  - Live **Digitraffic AIS** maritime vessels with destination, speed, heading, and dimensions.
+- **Active Satellites & Orbital Tracks:** Real-time ISS, Hubble, Starlink, and station tracking via **tle.ivanstanojevic.me** + local **satellite.js** orbital propagation.
+- **Earthquakes & Natural Disasters:** **USGS** earthquakes and **NASA EONET** active events filtered by time window.
+- **Global Infrastructure, Heritage & Biodiversity:** Major airports, seaports, submarine internet cables, power plants, **UNESCO World Heritage** sites, and **GBIF** biodiversity sightings.
+- **Country Inspector (Bilingual AR/EN):**
+  - Complete profile, flag, capital, population, economy & charts (**World Bank / Apache ECharts**), side-by-side country comparison.
+  - Scoped live radio stations (**Radio Browser**) & open public cameras (**TfL / Digitraffic / Singapore LTA**).
+  - Local news summaries with direct source links.
+  - Multi-city **Prayer Times** (`adhan` + Natural Earth cities) with an **interactive rotating Qibla compass** computed via `@turf/bearing` and `@turf/distance`.
+  - **Travel, Public Holidays & FX Rates** via **Nager.Date**, **Frankfurter**, and **Open ER-API**.
+  - **"On This Day" (`حدث اليوم`)** historical events from **Wikimedia Wikipedia Feed**.
+- **Unified Global Search (`Ctrl+K` / `⌘K`):** Search across countries, airports (with IATA/ICAO & nearby live aircraft count via Turf.js), seaports, cities (jump directly to prayer times), live aircraft, vessels, satellites, UNESCO sites, power plants, and earthquakes.
+- **Offline PWA Support:** Installable on desktop and mobile (`vite-plugin-pwa`, Web App Manifest, offline indicator, local caching of countries and major cities).
 
 ## Technology Stack
 
 | Layer | Technology |
 | --- | --- |
-| Build & Dev | Vite 8 |
-| UI Framework | React 19 |
-| Language | TypeScript (strict mode) |
-| Styling | Tailwind CSS v4 + CSS custom properties |
-| UI Primitives | shadcn/ui pattern + Radix UI primitives + Lucide React |
-| Routing | React Router |
-| Mapping Engine | MapLibre GL JS |
+| Build & Dev | Vite 8 + `vite-plugin-pwa` (Workbox) |
+| UI Framework | React 19 + TypeScript (strict) |
+| Styling | Tailwind CSS v4 + Lucide React |
+| Mapping Engine | MapLibre GL JS v6 (Mercator & 3D Globe) |
+| Spatial Math | `@turf/bearing`, `@turf/distance`, `@turf/helpers` |
+| Orbital Mechanics | `satellite.js` |
+| Prayer Times | `adhan` |
 | Data Visualization | Apache ECharts |
-| Async State & Caching | TanStack Query |
-| Data Tables | TanStack Table |
-| Client State | Zustand (persisted in LocalStorage) |
-| Runtime Validation | Zod |
-| Date Formatting | date-fns |
-| Motion | Motion (respects `prefers-reduced-motion`) |
-| Quality & Testing | ESLint, Prettier, Vitest, React Testing Library |
+| Async State & Caching | TanStack Query v5 |
+| Client State | Zustand v5 (`localStorage` persistence) |
+| Runtime Validation | Zod v4 |
+| Media Streaming | `hls.js` |
+| Testing | Vitest + React Testing Library |
 
-## Architecture Overview
+### Optional Future Geospatial Upgrades
 
-Global Pulse runs entirely inside the browser:
+To keep the browser bundle fast and responsive without requiring server-side infrastructure or binary tile pipelines, SAQR صقر currently runs on **MapLibre GL JS v6 + GeoJSON + `@turf/*` + `satellite.js`**. For future ultra-large-scale datasets (millions of features), the following libraries are strong optional upgrades:
 
-- **Direct-to-provider requests:** Future adapters call public, CORS-compatible HTTP endpoints or load static open datasets via `src/services/api/http-client.ts`.
-- **Isolated adapters:** Each provider implements `BaseHttpSourceAdapter` (or `DataSourceAdapter`) under `src/services/adapters/` and validates raw JSON payloads with Zod before returning normalized data.
-- **Central source registry:** `src/services/sources/source-registry.ts` tracks metadata, licensing, documentation links, authentication requirements, CORS compatibility, rate limits, and connection status.
-- **Independent map layer:** `src/components/shared/ObservatoryMap.tsx` wraps MapLibre GL JS with responsive resizing, WebGL fallback handling, style presets (including an offline-safe procedural graticule), visible attribution, and prepared GeoJSON clustering helpers.
-- **No secrets or accounts:** User preferences (theme, units, date format, sidebar layout, map preset) are stored strictly in browser LocalStorage.
-
-## Project Structure
-
-```text
-src/
-  app/
-    providers/        # QueryClient, MotionConfig, TooltipProvider, Theme sync
-    router/           # React Router route definitions
-  components/
-    ui/               # Reusable shadcn/ui-style primitives
-    layout/           # AppShell, Sidebar, MobileNavDrawer, Header, Search & Preferences dialogs
-    shared/           # ObservatoryMap, EChartsContainer, EmptyState, ErrorBoundary, placeholders
-  config/             # App metadata, nav items, Zod-validated client env config
-  features/
-    overview/         # Main observatory landing view & TanStack Table registry
-    countries/        # Phase 02 scaffold
-    population/       # Phase 03 scaffold
-    airports/         # Phase 04 scaffold
-    aviation/         # Phase 05 scaffold
-    surveillance/     # Phase 06 scaffold
-    infrastructure/   # Phase 07 scaffold
-    indicators/       # Phase 08 scaffold
-    settings/         # Appearance, map defaults, units, and architecture profile
-    not-found/        # 404 route
-  hooks/              # useTheme, useDocumentTitle, useDataSources
-  lib/
-    charts/           # Apache ECharts theme token builders
-    map/              # MapLibre style presets & GeoJSON/cluster layer helpers
-    utils/            # Formatting, cn helper, typed error factories
-  services/
-    adapters/         # Base adapter interface & runtime adapter registry
-    api/              # Browser-only fetch client with timeout/rate-limit/CORS/Zod handling
-    sources/          # Central declarative source registry
-  store/              # Zustand stores (preferences & ephemeral UI state)
-  test/               # Vitest & React Testing Library setup
-  types/              # Shared TypeScript definitions
-```
+- **deck.gl** for WebGL/GPU instanced overlays (large-scale particle wind fields or high-density telemetry).
+- **PMTiles** for self-hosted serverless vector/raster tile archives without a tile server.
+- **Apache Arrow / GeoParquet** for columnar streaming of multi-million-row historical/environmental archives.
+- **@vis.gl/react-maplibre** if migrating imperative MapLibre bindings to declarative React layers.
 
 ## Development Setup
 
@@ -85,47 +63,18 @@ src/
 - Node.js 20+ (LTS recommended)
 - npm 10+
 
-### Installation
-
-```bash
-npm install
-```
-
-### Running Locally
-
-```bash
-npm run dev
-```
-
-The development server starts on port `3000`.
-
-### Available Scripts
+### Scripts
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start Vite development server |
+| `npm run dev` | Start Vite development server on port `3000` |
 | `npm run typecheck` | Run strict TypeScript type checking |
 | `npm run lint:eslint` | Run ESLint checks |
 | `npm run lint` | Run TypeScript + ESLint checks |
-| `npm run format` | Format files with Prettier |
-| `npm run format:check` | Verify formatting with Prettier |
-| `npm run test:run` | Run Vitest unit & component tests once |
-| `npm run build` | Build production static bundle to `dist/` |
+| `npm run test:run` | Run Vitest unit & component tests |
+| `npm run build` | Build production static bundle + PWA service worker to `dist/` |
 | `npm run preview` | Preview the production build locally |
 
-## Open-Source Philosophy
+## Data Sources & Licensing
 
-- Prefer open standards and open-source rendering engines (MapLibre GL JS, Apache ECharts, React, Tailwind CSS).
-- Never depend on proprietary mapping SDKs or undisclosed server proxies.
-- Keep licensing and attribution visible in both documentation and the rendered interface.
-
-## Data Source Licensing Principles
-
-See [DATA_SOURCES.md](./DATA_SOURCES.md) for the complete registry and policy distinction between **open-source software**, **open data**, and **free API access**.
-
-## Contributing
-
-1. Open an issue describing the proposed feature or public data source adapter (including license, CORS status, and rate limits).
-2. Keep changes scoped to a single feature or adapter without coupling unrelated modules.
-3. Validate external payloads with Zod and handle loading, empty, rate-limit, CORS, and invalid-response states explicitly.
-4. Run `npm run lint`, `npm run test:run`, and `npm run build` before submitting a pull request.
+See [DATA_SOURCES.md](./DATA_SOURCES.md) for full attribution, licensing, CORS compatibility, and open-data notes for every integrated provider.

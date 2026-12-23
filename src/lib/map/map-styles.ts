@@ -52,7 +52,7 @@ export function buildGraticuleStyle(isDark: boolean): StyleSpecification {
 
   return {
     version: 8,
-    name: isDark ? 'Global Pulse Dark Graticule' : 'Global Pulse Light Graticule',
+    name: isDark ? 'SAQR صقر Dark Graticule' : 'SAQR صقر Light Graticule',
     sources: {
       'gp-graticule': {
         type: 'geojson',

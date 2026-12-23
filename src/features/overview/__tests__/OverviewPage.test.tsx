@@ -14,7 +14,7 @@ describe('OverviewPage', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('heading', {name: /Global Pulse Observatory/i})).toBeInTheDocument();
+    expect(screen.getByRole('heading', {name: /SAQR صقر Observatory/i})).toBeInTheDocument();
     expect(screen.getByText(/No updates recorded yet/i)).toBeInTheDocument();
     expect(screen.getByText(/World Bank Open Data API/i)).toBeInTheDocument();
     expect(screen.getByText(/MapLibre GL Canvas/i)).toBeInTheDocument();

@@ -134,3 +134,66 @@ export async function fetchLiveAircraftAround(
     ? lastError
     : new Error('Unable to load live ADS-B aircraft data.');
 }
+
+/**
+ * Fetches live ADS-B aircraft across the visible viewport by querying the center
+ * and (when zoomed out) two lateral offset centers, merging cleanly by ICAO hex.
+ */
+export async function fetchLiveAircraftInViewport(
+  centerLat: number,
+  centerLon: number,
+  bbox: [number, number, number, number],
+  zoom: number,
+  signal?: AbortSignal,
+  cacheBust?: number,
+): Promise<LiveAircraft[]> {
+  const [minLat, minLon, maxLat, maxLon] = bbox;
+  const lonSpan = Math.abs(maxLon - minLon);
+  const latSpan = Math.abs(maxLat - minLat);
+  const queries: Array<{lat: number; lon: number; distNm: number}> = [
+    {lat: centerLat, lon: centerLon, distNm: 250},
+  ];
+
+  // When the user views a broad region, add lateral coverage points inside the visible viewport
+  if (zoom < 6.2 && (lonSpan > 12 || latSpan > 9)) {
+    const offsetLon = Math.min(8.5, lonSpan * 0.24);
+    const offsetLat = Math.min(5.5, latSpan * 0.16);
+    queries.push({
+      lat: Math.max(-75, Math.min(75, centerLat + offsetLat)),
+      lon: Math.max(-178, Math.min(178, centerLon - offsetLon)),
+      distNm: 250,
+    });
+    queries.push({
+      lat: Math.max(-75, Math.min(75, centerLat - offsetLat)),
+      lon: Math.max(-178, Math.min(178, centerLon + offsetLon)),
+      distNm: 250,
+    });
+  }
+
+  const results = await Promise.allSettled(
+    queries.map((q) => fetchLiveAircraftAround(q.lat, q.lon, q.distNm, signal, cacheBust)),
+  );
+
+  const byHex = new Map<string, LiveAircraft>();
+  let anySucceeded = false;
+  let lastError: unknown;
+
+  for (const res of results) {
+    if (res.status === 'fulfilled') {
+      anySucceeded = true;
+      for (const ac of res.value) {
+        byHex.set(ac.hex, ac);
+      }
+    } else {
+      lastError = res.reason;
+    }
+  }
+
+  if (!anySucceeded) {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Unable to load live ADS-B aircraft in viewport.');
+  }
+
+  return Array.from(byHex.values()).slice(0, 750);
+}

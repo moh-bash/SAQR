@@ -8,6 +8,8 @@ import {
   Droplets,
   Flame,
   Gauge,
+  Landmark,
+  Leaf,
   Newspaper,
   Orbit,
   PlaneLanding,
@@ -16,14 +18,17 @@ import {
   Zap,
 } from 'lucide-react';
 import {Button} from '@/components/ui/button';
+import {AirportFlightsPanel} from '@/features/atlas/AirportFlightsPanel';
 import {formatCoordinate, formatNumber} from '@/lib/utils/format';
 import {describeWmoWeatherCode} from '@/services/adapters/weather.adapter';
 import {useAtlasStore} from '@/store/useAtlasStore';
 import type {
   AirportFeature,
+  BiodiversitySighting,
   CountryNewsItem,
   CountryWeather,
   EarthquakeEvent,
+  HeritageSite,
   NaturalDisasterEvent,
   PortFeature,
   PowerPlantFeature,
@@ -32,11 +37,11 @@ import type {
 } from '@/types/atlas';
 
 function getAqiMeta(aqi: number, isRtl: boolean) {
-  if (aqi <= 50) return {label: isRtl ? 'جيد' : 'Good', cls: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'};
-  if (aqi <= 100) return {label: isRtl ? 'متوسط' : 'Moderate', cls: 'bg-amber-500/15 text-amber-400 border-amber-500/30'};
-  if (aqi <= 150) return {label: isRtl ? 'حساس' : 'USG', cls: 'bg-orange-500/15 text-orange-400 border-orange-500/30'};
-  if (aqi <= 200) return {label: isRtl ? 'غير صحي' : 'Unhealthy', cls: 'bg-rose-500/15 text-rose-400 border-rose-500/30'};
-  return {label: isRtl ? 'خطير' : 'Hazardous', cls: 'bg-purple-500/15 text-purple-400 border-purple-500/30'};
+  if (aqi <= 50) return {label: isRtl ? 'هواء جيد' : 'Good Air', textCls: 'text-emerald-600 dark:text-emerald-400', barCls: 'bg-emerald-500'};
+  if (aqi <= 100) return {label: isRtl ? 'متوسط' : 'Moderate', textCls: 'text-amber-600 dark:text-amber-400', barCls: 'bg-amber-500'};
+  if (aqi <= 150) return {label: isRtl ? 'حساس' : 'Sensitive', textCls: 'text-orange-600 dark:text-orange-400', barCls: 'bg-orange-500'};
+  if (aqi <= 200) return {label: isRtl ? 'غير صحي' : 'Unhealthy', textCls: 'text-rose-600 dark:text-rose-400', barCls: 'bg-rose-500'};
+  return {label: isRtl ? 'خطير' : 'Hazardous', textCls: 'text-purple-600 dark:text-purple-400', barCls: 'bg-purple-500'};
 }
 
 export function CountryWeatherCard({
@@ -49,92 +54,109 @@ export function CountryWeatherCard({
   language: 'en' | 'ar';
 }) {
   const isRtl = language === 'ar';
+  const aqiMeta =
+    weather?.usAqi !== null && weather?.usAqi !== undefined
+      ? getAqiMeta(weather.usAqi, isRtl)
+      : null;
 
   return (
-    <section className="space-y-2.5 rounded-md border border-border bg-background/45 p-3">
+    <section className="relative overflow-hidden rounded-xl border border-border/80 bg-gradient-to-br from-sky-500/[0.08] via-background/70 to-cyan-500/[0.04] p-3.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <CloudSun className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-          <span>{isRtl ? 'الطقس وجودة الهواء (مباشر)' : 'Live Weather & Air Quality'}</span>
+          <CloudSun className="h-4 w-4 text-sky-500 dark:text-sky-400" aria-hidden="true" />
+          <span>{isRtl ? 'الطقس وجودة الهواء' : 'Weather & Air Quality'}</span>
         </div>
-        {weather?.usAqi !== null && weather?.usAqi !== undefined && (
-          <span
-            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${getAqiMeta(weather.usAqi, isRtl).cls}`}
-          >
-            AQI {Math.round(weather.usAqi)} · {getAqiMeta(weather.usAqi, isRtl).label}
-          </span>
+        {aqiMeta && weather?.usAqi !== null && weather?.usAqi !== undefined && (
+          <div className="flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap">
+            <span className={`font-mono font-semibold tabular-nums ${aqiMeta.textCls}`} dir="ltr">
+              AQI {Math.round(weather.usAqi)}
+            </span>
+            <span className="text-muted-foreground" aria-hidden="true">·</span>
+            <span className={aqiMeta.textCls}>{aqiMeta.label}</span>
+          </div>
         )}
       </div>
 
       {loading && (
-        <p className="text-[11px] text-muted-foreground">
-          {isRtl ? 'جارٍ جلب الطقس وجودة الهواء من Open-Meteo…' : 'Fetching live weather from Open-Meteo…'}
-        </p>
+        <div className="mt-3 space-y-2">
+          <div className="h-8 w-28 animate-pulse rounded-md bg-muted" />
+          <div className="h-4 w-full animate-pulse rounded bg-muted" />
+        </div>
       )}
 
       {!loading && !weather && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="mt-2.5 text-xs text-muted-foreground">
           {isRtl ? 'تعذر جلب حالة الطقس حالياً.' : 'Weather data temporarily unavailable.'}
         </p>
       )}
 
       {weather && (
-        <>
-          <div className="flex items-baseline justify-between gap-2">
+        <div className="mt-3 space-y-3">
+          <div className="flex items-end justify-between gap-3">
             <div>
-              <p dir="ltr" className="font-mono text-2xl font-bold text-foreground tabular-nums">
-                {weather.temperatureC.toFixed(1)}°C
+              <p dir="ltr" className="font-mono text-3xl font-semibold tracking-tight text-foreground tabular-nums leading-none">
+                {weather.temperatureC.toFixed(1)}°
+                <span className="ms-0.5 text-base font-normal text-muted-foreground">C</span>
               </p>
-              <p className="text-xs text-muted-foreground">
+              <p className="mt-1.5 text-xs font-medium text-foreground/85">
                 {describeWmoWeatherCode(weather.weatherCode, language)}
               </p>
             </div>
             {weather.tempMaxC !== null && weather.tempMinC !== null && (
-              <p dir="ltr" className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                ↑ {weather.tempMaxC.toFixed(0)}° / ↓ {weather.tempMinC.toFixed(0)}°
+              <p dir="ltr" className="pb-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+                ↑ {weather.tempMaxC.toFixed(0)}° <span className="mx-0.5 opacity-50">/</span> ↓ {weather.tempMinC.toFixed(0)}°
               </p>
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-            <div className="rounded border border-border/70 bg-card/50 px-2 py-1.5">
-              <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                <Droplets className="h-3 w-3 text-sky-400" />
+          {aqiMeta && weather.usAqi !== null && (
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${aqiMeta.barCls}`}
+                style={{width: `${Math.min(100, Math.max(8, (weather.usAqi / 200) * 100))}%`}}
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-3 gap-2 border-t border-border/60 pt-2.5 text-xs">
+            <div>
+              <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                <Droplets className="h-3 w-3 text-sky-500 dark:text-sky-400" aria-hidden="true" />
                 {isRtl ? 'الرطوبة' : 'Humidity'}
               </p>
-              <p dir="ltr" className="mt-0.5 font-mono font-semibold text-foreground">
+              <p dir="ltr" className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums">
                 {Math.round(weather.humidityPct)}%
               </p>
             </div>
-            <div className="rounded border border-border/70 bg-card/50 px-2 py-1.5">
-              <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                <Wind className="h-3 w-3 text-cyan-400" />
+            <div>
+              <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                <Wind className="h-3 w-3 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
                 {isRtl ? 'الرياح' : 'Wind'}
               </p>
-              <p dir="ltr" className="mt-0.5 font-mono font-semibold text-foreground">
-                {weather.windSpeedKmh.toFixed(0)} km/h
+              <p dir="ltr" className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums">
+                {weather.windSpeedKmh.toFixed(0)} <span className="text-[10px] font-normal text-muted-foreground">km/h</span>
               </p>
             </div>
-            <div className="rounded border border-border/70 bg-card/50 px-2 py-1.5">
-              <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                <Gauge className="h-3 w-3 text-amber-400" />
+            <div>
+              <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                <Gauge className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                 {isRtl ? 'الضغط' : 'Pressure'}
               </p>
-              <p dir="ltr" className="mt-0.5 font-mono font-semibold text-foreground">
-                {Math.round(weather.pressureHpa)} hPa
+              <p dir="ltr" className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums">
+                {Math.round(weather.pressureHpa)} <span className="text-[10px] font-normal text-muted-foreground">hPa</span>
               </p>
             </div>
           </div>
 
           {(weather.pm25 !== null || weather.pm10 !== null || weather.ozone !== null) && (
-            <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-border/60 pt-2 font-mono text-[10px] text-muted-foreground" dir="ltr">
-              {weather.pm25 !== null && <span>PM2.5: {weather.pm25.toFixed(1)} µg/m³</span>}
-              {weather.pm10 !== null && <span>PM10: {weather.pm10.toFixed(1)} µg/m³</span>}
-              {weather.ozone !== null && <span>O₃: {weather.ozone.toFixed(0)} µg/m³</span>}
-              {weather.no2 !== null && <span>NO₂: {weather.no2.toFixed(1)} µg/m³</span>}
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border/50 pt-2 font-mono text-[10.5px] text-muted-foreground tabular-nums" dir="ltr">
+              {weather.pm25 !== null && <span>PM2.5 {weather.pm25.toFixed(1)}</span>}
+              {weather.pm10 !== null && <span>· PM10 {weather.pm10.toFixed(1)}</span>}
+              {weather.ozone !== null && <span>· O₃ {weather.ozone.toFixed(0)}</span>}
+              {weather.no2 !== null && <span>· NO₂ {weather.no2.toFixed(1)}</span>}
             </div>
           )}
-        </>
+        </div>
       )}
     </section>
   );
@@ -156,50 +178,59 @@ export function CountryNewsTab({
   return (
     <div className="space-y-3">
       {loading && (
-        <p className="py-6 text-center text-xs text-muted-foreground">
-          {isRtl ? 'جارٍ جلب الأخبار المفتوحة لهذه الدولة…' : 'Loading open-source news for this country…'}
-        </p>
+        <div className="space-y-3 py-1">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="space-y-2 border-b border-border/60 pb-3">
+              <div className="h-4 w-4/5 animate-pulse rounded bg-muted" />
+              <div className="h-3 w-full animate-pulse rounded bg-muted" />
+              <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+            </div>
+          ))}
+        </div>
       )}
       {error && (
-        <p className="py-6 text-center text-xs text-rose-400">
+        <p className="py-8 text-center text-xs text-rose-500 dark:text-rose-400">
           {isRtl ? 'تعذر جلب الأخبار حالياً.' : 'Could not reach Wikinews right now.'}
         </p>
       )}
       {!loading && !error && items.length === 0 && (
-        <p className="py-6 text-center text-xs text-muted-foreground">
+        <p className="py-8 text-center text-xs text-muted-foreground">
           {isRtl ? 'لا توجد مقالات أخبار حديثة مطابقة لهذه الدولة.' : 'No matching news articles found for this country.'}
         </p>
       )}
 
-      <ul className="space-y-2">
+      <ul className="divide-y divide-border/70">
         {items.map((item) => (
-          <li key={`${item.sourceName}-${item.pageid}`}>
+          <li key={`${item.sourceName}-${item.pageid}`} className="py-3 first:pt-0 last:pb-1">
             <a
               href={item.url}
               target="_blank"
               rel="noreferrer"
-              className="group block space-y-1.5 rounded-md border border-border bg-background/45 p-3 transition-colors hover:border-primary/60 hover:bg-accent/50"
+              className="group block space-y-1.5 rounded-lg p-1.5 -mx-1.5 transition-colors hover:bg-accent/55"
             >
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-xs font-semibold leading-snug text-foreground group-hover:text-primary">
+              <div className="flex items-start justify-between gap-2.5">
+                <h3 className="text-[13px] font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
                   {item.title}
                 </h3>
-                <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-primary rtl:-scale-x-100" />
+                <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" />
               </div>
               {item.snippet && (
-                <p className="line-clamp-3 text-[11px] leading-relaxed text-muted-foreground">
+                <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
                   {item.snippet}…
                 </p>
               )}
-              <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] text-muted-foreground/85">
-                <span className="inline-flex items-center gap-1 font-medium text-primary/90">
-                  <Newspaper className="h-3 w-3" />
+              <div className="flex items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1 font-medium text-primary">
+                  <Newspaper className="h-3 w-3" aria-hidden="true" />
                   {item.sourceName}
                 </span>
                 {item.timestamp && (
-                  <span dir="ltr" className="font-mono">
-                    {new Date(item.timestamp).toLocaleDateString(isRtl ? 'ar-EG' : 'en-US')}
-                  </span>
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span dir="ltr" className="font-mono tabular-nums">
+                      {new Date(item.timestamp).toLocaleDateString(isRtl ? 'ar-EG' : 'en-US')}
+                    </span>
+                  </>
                 )}
               </div>
             </a>
@@ -207,10 +238,10 @@ export function CountryNewsTab({
         ))}
       </ul>
 
-      <p className="border-t border-border pt-2.5 text-[10px] leading-relaxed text-muted-foreground">
+      <p className="border-t border-border pt-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
         {isRtl
-          ? 'المصدر: ويكي الأخبار (Wikinews — CC BY 2.5). اضغط على أي خبر لفتح المقال الكامل من مصدره.'
-          : 'Source: Wikinews Open API (CC BY 2.5). Click any summary to open the full article.'}
+          ? 'المصدر: ويكي الأخبار (Wikinews — CC BY 2.5). اضغط على أي خبر لفتح المقال الكامل.'
+          : 'Source: Wikinews Open API (CC BY 2.5). Click any story to read the full article.'}
       </p>
     </div>
   );
@@ -224,6 +255,8 @@ export function OverlayEntityInspector({
   powerPlant,
   cable,
   satellite,
+  heritage,
+  biodiversity,
   language,
   onClose,
 }: {
@@ -234,6 +267,8 @@ export function OverlayEntityInspector({
   powerPlant: PowerPlantFeature | null;
   cable: SubmarineCableFeature | null;
   satellite: SatelliteState | null;
+  heritage: HeritageSite | null;
+  biodiversity: BiodiversitySighting | null;
   language: 'en' | 'ar';
   onClose: () => void;
 }) {
@@ -327,12 +362,31 @@ export function OverlayEntityInspector({
   }
 
   if (satellite) {
+    const catLabel =
+      satellite.category === 'iss'
+        ? isRtl
+          ? 'محطة فضائية'
+          : 'Space Station'
+        : satellite.category === 'telescope'
+          ? isRtl
+            ? 'تلسكوب فضائي'
+            : 'Space Telescope'
+          : satellite.category === 'starlink'
+            ? 'Starlink'
+            : satellite.category === 'station'
+              ? isRtl
+                ? 'محطة مدارية'
+                : 'Station'
+              : isRtl
+                ? 'قمر صناعي'
+                : 'Satellite';
+
     return (
       <CardShell
         icon={<Orbit className="h-4 w-4 text-cyan-300" />}
         badge={`NORAD ${satellite.id}`}
         badgeClass="border-cyan-400/40 bg-cyan-500/15 text-cyan-300"
-        subtitle={isRtl ? 'محطة فضائية مباشرة' : 'Live Orbital Tracker'}
+        subtitle={catLabel}
         title={satellite.name}
         onClose={onClose}
       >
@@ -349,7 +403,7 @@ export function OverlayEntityInspector({
             label={isRtl ? 'نطاق الرؤية' : 'Footprint'}
             value={`${formatNumber(Math.round(satellite.footprintKm))} km`}
           />
-          <MiniStat label={isRtl ? 'الإضاءة' : 'Visibility'} value={satellite.visibility} />
+          <MiniStat label={isRtl ? 'التصنيف' : 'Type'} value={catLabel} />
         </div>
         <p dir="ltr" className="font-mono text-[11px] text-muted-foreground">
           {formatCoordinate(satellite.lat, 'lat', 3)}, {formatCoordinate(satellite.lon, 'lng', 3)}
@@ -361,12 +415,12 @@ export function OverlayEntityInspector({
           onClick={() => requestFlyTo(satellite.lon, satellite.lat, 3.8)}
         >
           <Crosshair className="h-3.5 w-3.5 text-cyan-300" />
-          {isRtl ? 'تتبع موقع المحطة الآن' : 'Center on ISS'}
+          {isRtl ? 'تتبع موقع القمر الآن' : 'Center on satellite'}
         </Button>
         <p className="text-[10px] text-muted-foreground">
           {isRtl
-            ? 'المصدر: WhereTheISS.at — يُحدَّث الموقع والمسار المداري كل 10 ثوانٍ.'
-            : 'Source: WhereTheISS.at — live position & orbital ground track update every 10s.'}
+            ? 'المصدر: tle.ivanstanojevic.me — يُحسب المدار والموقع محلياً عبر satellite.js.'
+            : 'Source: tle.ivanstanojevic.me — orbit propagated locally via satellite.js.'}
         </p>
       </CardShell>
     );
@@ -408,6 +462,7 @@ export function OverlayEntityInspector({
             </Button>
           )}
         </div>
+        <AirportFlightsPanel airport={airport} language={isRtl ? 'ar' : 'en'} />
       </CardShell>
     );
   }
@@ -521,6 +576,103 @@ export function OverlayEntityInspector({
         <p dir="ltr" className="font-mono text-[10px] text-muted-foreground">
           ID: {cable.id}
         </p>
+      </CardShell>
+    );
+  }
+
+  if (heritage) {
+    const title = isRtl && heritage.nameAr ? heritage.nameAr : heritage.nameEn;
+    const desc = isRtl && heritage.descriptionAr ? heritage.descriptionAr : heritage.descriptionEn;
+    return (
+      <CardShell
+        icon={<Landmark className="h-4 w-4 text-amber-300" />}
+        badge={heritage.danger ? (isRtl ? 'مهدد بالخطر' : 'In Danger') : heritage.category}
+        badgeClass={
+          heritage.danger
+            ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
+            : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+        }
+        subtitle={isRtl ? 'تراث عالمي · UNESCO' : 'World Heritage · UNESCO'}
+        title={title}
+        onClose={onClose}
+      >
+        {heritage.imageUrl && (
+          <img
+            src={heritage.imageUrl}
+            alt={title}
+            referrerPolicy="no-referrer"
+            className="h-36 w-full rounded-md border border-border object-cover bg-muted"
+          />
+        )}
+        {desc && <p className="line-clamp-5 text-xs leading-relaxed text-muted-foreground">{desc}</p>}
+        <div className="grid grid-cols-2 gap-2">
+          <MiniStat
+            label={isRtl ? 'سنة الإدراج' : 'Inscribed'}
+            value={heritage.dateInscribed ?? '—'}
+          />
+          <MiniStat
+            label={isRtl ? 'الدول' : 'Countries'}
+            value={heritage.isoCodes.join(', ') || '—'}
+          />
+        </div>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 flex-1 text-xs"
+            onClick={() => requestFlyTo(heritage.lon, heritage.lat, 8.5)}
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+            {isRtl ? 'تركيز' : 'Zoom'}
+          </Button>
+          <Button asChild variant="outline" size="sm" className="h-8 flex-1 text-xs">
+            <a href={heritage.url} target="_blank" rel="noreferrer">
+              <ArrowUpRight className="h-3.5 w-3.5" />
+              UNESCO
+            </a>
+          </Button>
+        </div>
+      </CardShell>
+    );
+  }
+
+  if (biodiversity) {
+    return (
+      <CardShell
+        icon={<Leaf className="h-4 w-4 text-lime-400" />}
+        badge={biodiversity.kingdom ?? 'Species'}
+        badgeClass="border-lime-500/40 bg-lime-500/15 text-lime-400"
+        subtitle={isRtl ? 'تنوع بيولوجي · GBIF' : 'Biodiversity Sighting · GBIF'}
+        title={biodiversity.vernacularName ?? biodiversity.species}
+        onClose={onClose}
+      >
+        <div className="grid grid-cols-2 gap-2">
+          <MiniStat label={isRtl ? 'الاسم العلمي' : 'Scientific name'} value={biodiversity.species} />
+          <MiniStat label={isRtl ? 'التاريخ' : 'Observed'} value={biodiversity.eventDate ?? '—'} />
+        </div>
+        {biodiversity.country && (
+          <p className="text-xs text-muted-foreground">
+            {isRtl ? 'الدولة:' : 'Country:'}{' '}
+            <span className="font-medium text-foreground">{biodiversity.country}</span>
+          </p>
+        )}
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 flex-1 text-xs"
+            onClick={() => requestFlyTo(biodiversity.lon, biodiversity.lat, 8)}
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+            {isRtl ? 'تركيز' : 'Zoom'}
+          </Button>
+          <Button asChild variant="outline" size="sm" className="h-8 flex-1 text-xs">
+            <a href={biodiversity.url} target="_blank" rel="noreferrer">
+              <ArrowUpRight className="h-3.5 w-3.5" />
+              GBIF
+            </a>
+          </Button>
+        </div>
       </CardShell>
     );
   }

@@ -1,30 +1,50 @@
 import {
   Activity,
   Anchor,
+  Bell,
+  Bookmark,
   Cable,
   Camera,
+  Check,
+  CloudRain,
   Flame,
   Globe2,
+  Landmark,
+  Leaf,
   Orbit,
   Plane,
   PlaneLanding,
   Radio,
   RefreshCw,
+  Satellite,
   Ship,
+  SunMoon,
+  Trash2,
+  Volume2,
+  Wind,
   X,
   Zap,
 } from 'lucide-react';
-import {useMemo} from 'react';
+import {useMemo, useState} from 'react';
+import {PWAInstallButton} from '@/components/pwa/PWAInstallButton';
 import {Button} from '@/components/ui/button';
-import {Switch} from '@/components/ui/switch';
+import {Input} from '@/components/ui/input';
+import {playGentlePrayerChime} from '@/features/atlas/PrayerReminderWatcher';
 import {useI18n} from '@/hooks/useI18n';
 import {ATLAS_STRINGS} from '@/i18n/atlas-strings';
 import {MAP_STYLE_PRESETS} from '@/lib/map/map-styles';
 import {cn} from '@/lib/utils/cn';
 import {SOURCE_REGISTRY} from '@/services/sources/source-registry';
 import {useAtlasStore} from '@/store/useAtlasStore';
+import {useFavoritesStore} from '@/store/useFavoritesStore';
 import {usePreferencesStore} from '@/store/usePreferencesStore';
-import type {CountryProfile, RegionFilter, StreamConnectionState} from '@/types/atlas';
+import type {
+  AtlasLayerId,
+  CountryProfile,
+  RegionFilter,
+  StreamConnectionState,
+  TimeWindowFilter,
+} from '@/types/atlas';
 import type {MapStylePresetId} from '@/types/map';
 import type {LanguageMode, ThemeMode, UnitSystem} from '@/types/preferences';
 
@@ -46,6 +66,16 @@ interface AtlasSidePanelProps {
   disastersLoading: boolean;
   issActive: boolean;
   issLoading: boolean;
+  satellitesCount: number;
+  satellitesLoading: boolean;
+  radarFramesCount: number;
+  radarLoading: boolean;
+  windCount: number;
+  windLoading: boolean;
+  heritageCount: number;
+  heritageLoading: boolean;
+  biodiversityCount: number;
+  biodiversityLoading: boolean;
   cablesCount: number;
   cablesLoading: boolean;
   powerPlantsCount: number;
@@ -57,6 +87,17 @@ interface AtlasSidePanelProps {
   onRefreshAircraft: () => void;
   onRefreshShips: () => void;
 }
+
+const OPACITY_SUPPORTED = new Set<AtlasLayerId>([
+  'terminator',
+  'radar',
+  'wind',
+  'cables',
+  'earthquakes',
+  'heritage',
+  'biodiversity',
+  'satelliteImagery',
+]);
 
 export function AtlasSidePanel({
   countries,
@@ -76,6 +117,16 @@ export function AtlasSidePanel({
   disastersLoading,
   issActive,
   issLoading,
+  satellitesCount,
+  satellitesLoading,
+  radarFramesCount,
+  radarLoading,
+  windCount,
+  windLoading,
+  heritageCount,
+  heritageLoading,
+  biodiversityCount,
+  biodiversityLoading,
   cablesCount,
   cablesLoading,
   powerPlantsCount,
@@ -93,9 +144,19 @@ export function AtlasSidePanel({
   const activePanel = useAtlasStore((state) => state.activePanel);
   const setActivePanel = useAtlasStore((state) => state.setActivePanel);
   const layers = useAtlasStore((state) => state.layers);
+  const layerOpacity = useAtlasStore((state) => state.layerOpacity);
+  const savedPresets = useAtlasStore((state) => state.savedPresets);
+  const timeWindow = useAtlasStore((state) => state.timeWindow);
   const toggleLayer = useAtlasStore((state) => state.toggleLayer);
+  const setLayerOpacity = useAtlasStore((state) => state.setLayerOpacity);
+  const applyPresetLayers = useAtlasStore((state) => state.applyPresetLayers);
+  const saveCurrentPreset = useAtlasStore((state) => state.saveCurrentPreset);
+  const deletePreset = useAtlasStore((state) => state.deletePreset);
+  const setTimeWindow = useAtlasStore((state) => state.setTimeWindow);
   const regionFilter = useAtlasStore((state) => state.regionFilter);
   const setRegionFilter = useAtlasStore((state) => state.setRegionFilter);
+  const countryFilterIso2 = useAtlasStore((state) => state.countryFilterIso2);
+  const setCountryFilterIso2 = useAtlasStore((state) => state.setCountryFilterIso2);
   const selectCountry = useAtlasStore((state) => state.selectCountry);
   const requestFlyTo = useAtlasStore((state) => state.requestFlyTo);
 
@@ -109,12 +170,14 @@ export function AtlasSidePanel({
   const setUnitSystem = usePreferencesStore((state) => state.setUnitSystem);
   const resetPreferences = usePreferencesStore((state) => state.resetPreferences);
 
+  const [presetName, setPresetName] = useState('');
+
   const filteredCountries = useMemo(() => {
     const base =
       regionFilter === 'all'
         ? countries
         : countries.filter((c) => c.region === regionFilter);
-    return base.slice(0, 80);
+    return base.slice(0, 90);
   }, [countries, regionFilter]);
 
   if (activePanel === 'none') {
@@ -122,22 +185,77 @@ export function AtlasSidePanel({
   }
 
   const regions: RegionFilter[] = ['all', 'Africa', 'Americas', 'Asia', 'Europe', 'Oceania'];
+  const timeWindows: TimeWindowFilter[] = ['1h', '24h', '7d', '30d'];
+
+  const builtInPresets: Array<{
+    id: string;
+    labelEn: string;
+    labelAr: string;
+    layers: Partial<Record<AtlasLayerId, boolean>>;
+  }> = [
+    {
+      id: 'aviation',
+      labelEn: 'Aviation',
+      labelAr: 'طيران',
+      layers: {boundaries: true, terminator: true, aircraft: true, airports: true},
+    },
+    {
+      id: 'maritime',
+      labelEn: 'Maritime',
+      labelAr: 'بحري',
+      layers: {boundaries: true, ships: true, ports: true, cables: true},
+    },
+    {
+      id: 'weather',
+      labelEn: 'Weather',
+      labelAr: 'طقس',
+      layers: {boundaries: true, terminator: true, radar: true, wind: true},
+    },
+    {
+      id: 'space',
+      labelEn: 'Space & Nature',
+      labelAr: 'فضاء وطبيعة',
+      layers: {
+        boundaries: true,
+        terminator: true,
+        satellites: true,
+        earthquakes: true,
+        disasters: true,
+      },
+    },
+    {
+      id: 'clear',
+      labelEn: 'Minimal',
+      labelAr: 'بسيط',
+      layers: {boundaries: true, terminator: true},
+    },
+  ];
+
+  const activeTotal = Object.values(layers).filter(Boolean).length;
 
   return (
     <aside
       aria-label="Atlas control panel"
-      className="pointer-events-auto flex max-h-[calc(100dvh-10rem)] w-[calc(100vw-1.5rem)] max-w-[304px] flex-col overflow-hidden rounded-lg border border-border bg-card/95 backdrop-blur-md"
+      className="pointer-events-auto flex max-h-[calc(100dvh-10rem)] w-[calc(100vw-1.5rem)] max-w-[324px] flex-col overflow-hidden rounded-xl border border-border bg-card/95 shadow-xl backdrop-blur-md"
     >
       <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
         <div>
-          <h2 className="font-display text-sm font-semibold text-foreground">
-            {activePanel === 'layers' && s.layers.title}
-            {activePanel === 'filters' && s.filters.title}
-            {activePanel === 'settings' && t.settings.title}
-            {activePanel === 'sources' && s.sources.title}
+          <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-foreground">
+            <span>
+              {activePanel === 'layers' && s.layers.title}
+              {activePanel === 'filters' && s.filters.title}
+              {activePanel === 'settings' && t.settings.title}
+              {activePanel === 'sources' && s.sources.title}
+            </span>
+            {activePanel === 'layers' && (
+              <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                {activeTotal}
+              </span>
+            )}
           </h2>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {activePanel === 'layers' && s.layers.subtitle}
+            {activePanel === 'layers' &&
+              (isRtl ? 'اضغط على أي طبقة لتفعيلها أو إخفائها مباشرة' : 'Click any layer card to toggle instantly')}
             {activePanel === 'filters' && s.filters.subtitle}
             {activePanel === 'settings' && t.settings.language.description}
             {activePanel === 'sources' && s.sources.subtitle}
@@ -153,321 +271,507 @@ export function AtlasSidePanel({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+      <div className="saqr-scroll flex-1 space-y-4 overflow-y-auto p-3.5">
         {activePanel === 'layers' && (
           <>
-            <div className="space-y-2.5">
-              {/* Country boundaries */}
-              <div className="flex items-start justify-between gap-3 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start gap-2.5">
-                  <Globe2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                  <div>
-                    <p className="text-xs font-medium text-foreground">{s.layers.boundaries.label}</p>
-                    <p className="text-[11px] text-muted-foreground">{s.layers.boundaries.desc}</p>
-                  </div>
-                </div>
-                <Switch checked={layers.boundaries} onCheckedChange={() => toggleLayer('boundaries')} />
+            {/* Quick & Saved Presets */}
+            <section className="space-y-2">
+              <p className="px-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/85">
+                {isRtl ? 'مجموعات طبقات جاهزة ومحفوظة' : 'Layer Presets & Favorites'}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {builtInPresets.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => applyPresetLayers(p.layers)}
+                    className="rounded-md border border-border bg-background/60 px-2 py-1 text-[10.5px] font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-accent cursor-pointer"
+                  >
+                    {isRtl ? p.labelAr : p.labelEn}
+                  </button>
+                ))}
               </div>
-
-              {/* Selected Country Radio Pins */}
-              <div className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Radio className="mt-0.5 h-4 w-4 shrink-0 text-accent-cyan" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.radio.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.radio.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.radio} onCheckedChange={() => toggleLayer('radio')} />
-                </div>
-                {layers.radio && selectedCountryRadioCount > 0 && (
-                  <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    {s.layers.activeCount(selectedCountryRadioCount)}
-                  </p>
-                )}
-              </div>
-
-              {/* Selected Country Public Cameras */}
-              <div className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Camera className="mt-0.5 h-4 w-4 shrink-0 text-purple-400" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.cameras.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.cameras.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.cameras} onCheckedChange={() => toggleLayer('cameras')} />
-                </div>
-                {layers.cameras && selectedCountryCameraCount > 0 && (
-                  <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    {s.layers.activeCount(selectedCountryCameraCount)}
-                  </p>
-                )}
-              </div>
-
-              {/* Live aircraft */}
-              <div className="space-y-2 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Plane className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.aircraft.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.aircraft.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.aircraft} onCheckedChange={() => toggleLayer('aircraft')} />
-                </div>
-                {layers.aircraft && (
-                  <div className="space-y-2 border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={aircraftError ? 'text-rose-400' : ''}>
-                        {aircraftLoading
-                          ? s.layers.loading
-                          : aircraftError
-                            ? s.layers.errorFetch
-                            : s.layers.activeCount(aircraftCount)}
-                      </span>
+              {savedPresets.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {savedPresets.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center gap-1 rounded-md border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-[10.5px]"
+                    >
                       <button
                         type="button"
-                        onClick={onRefreshAircraft}
-                        className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer"
+                        onClick={() => applyPresetLayers(p.layers)}
+                        className="font-medium text-cyan-200 hover:underline cursor-pointer"
                       >
-                        <RefreshCw className="h-3 w-3" />
-                        {s.refreshAircraft}
+                        <Bookmark className="me-1 inline h-2.5 w-2.5" />
+                        {p.name}
                       </button>
-                    </div>
-                    {aircraftUpdatedAt > 0 && !aircraftError && (
-                      <p dir="ltr" className="font-mono text-[10px] text-muted-foreground/80">
-                        {isRtl ? 'آخر تحديث:' : 'Updated:'}{' '}
-                        {new Date(aircraftUpdatedAt).toLocaleTimeString()}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap gap-1">
-                      {[
-                        {label: isRtl ? 'أوروبا' : 'Europe', lat: 48.5, lon: 10.0},
-                        {label: isRtl ? 'الشرق الأوسط' : 'Middle East', lat: 26.5, lon: 48.0},
-                        {label: isRtl ? 'مصر' : 'Egypt', lat: 30.0, lon: 31.2},
-                        {label: isRtl ? 'أمريكا' : 'US East', lat: 39.5, lon: -77.0},
-                      ].map((hub) => (
-                        <button
-                          key={hub.label}
-                          type="button"
-                          onClick={() => requestFlyTo(hub.lon, hub.lat, 5.2)}
-                          className="rounded border border-border bg-card/70 px-1.5 py-0.5 text-[10px] font-medium text-foreground transition-colors hover:border-amber-400 hover:text-amber-400 cursor-pointer"
-                        >
-                          {hub.label}
-                        </button>
-                      ))}
-                    </div>
-                    <p>{s.layers.aircraftHint}</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Live ships */}
-              <div className="space-y-2 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Ship className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.ships.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.ships.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.ships} onCheckedChange={() => toggleLayer('ships')} />
-                </div>
-                {layers.ships && (
-                  <div className="space-y-2 border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    <div className="flex items-start justify-between gap-2">
-                      <p
-                        className={cn(
-                          vesselStatus === 'connected' && 'text-emerald-400',
-                          vesselStatus === 'error' && vesselCount === 0 && 'text-rose-400',
-                        )}
-                      >
-                        {vesselCount > 0
-                          ? s.layers.activeCount(vesselCount)
-                          : vesselStatus === 'connecting'
-                            ? s.layers.streamConnecting
-                            : vesselStatus === 'connected'
-                              ? s.layers.streamConnected
-                              : vesselStatus === 'error'
-                                ? vesselStatusNote || s.layers.streamError
-                                : s.layers.streamWaiting}
-                      </p>
                       <button
                         type="button"
-                        onClick={onRefreshShips}
-                        className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline cursor-pointer"
+                        onClick={() => deletePreset(p.id)}
+                        aria-label="Delete preset"
+                        className="text-muted-foreground hover:text-rose-400 cursor-pointer"
                       >
-                        <RefreshCw className="h-3 w-3" />
-                        {s.refreshShips}
+                        <Trash2 className="h-2.5 w-2.5" />
                       </button>
                     </div>
-                    {vesselUpdatedAt > 0 && (
-                      <p dir="ltr" className="font-mono text-[10px] text-muted-foreground/80">
-                        {isRtl ? 'آخر تحديث:' : 'Updated:'}{' '}
-                        {new Date(vesselUpdatedAt).toLocaleTimeString()}
-                      </p>
+                  ))}
+                </div>
+              )}
+              <div className="flex items-center gap-1.5">
+                <Input
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder={isRtl ? 'احفظ الطبقات الحالية كـ مفضلة…' : 'Save current layers as preset…'}
+                  className="h-7 text-[11px]"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 shrink-0 px-2.5 text-[10.5px]"
+                  disabled={!presetName.trim()}
+                  onClick={() => {
+                    saveCurrentPreset(presetName);
+                    setPresetName('');
+                  }}
+                >
+                  {isRtl ? 'حفظ' : 'Save'}
+                </Button>
+              </div>
+            </section>
+
+            {/* Time Window Selector for live events */}
+            <section className="space-y-1.5 border-y border-border/70 py-2.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/85">
+                {isRtl ? 'الفترة الزمنية (الزلازل والكوارث)' : 'Time Window (Quakes & Events)'}
+              </p>
+              <div className="grid grid-cols-4 gap-1 rounded-md border border-border bg-muted/50 p-0.5">
+                {timeWindows.map((tw) => (
+                  <button
+                    key={tw}
+                    type="button"
+                    onClick={() => setTimeWindow(tw)}
+                    className={cn(
+                      'rounded py-1 font-mono text-[10.5px] font-medium transition-colors cursor-pointer',
+                      timeWindow === tw
+                        ? 'bg-card text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground',
                     )}
-                    <div className="flex flex-wrap gap-1">
-                      {[
-                        {label: s.inspector.balticHub, lat: 59.8, lon: 22.8, zoom: 6.2},
-                        {label: s.inspector.channelHub, lat: 50.8, lon: 1.0, zoom: 7.0},
-                        {label: s.inspector.suezHub, lat: 30.4, lon: 32.35, zoom: 7.2},
-                        {label: s.inspector.gibraltarHub, lat: 36.0, lon: -5.4, zoom: 7.2},
-                        {label: s.inspector.singaporeHub, lat: 1.22, lon: 103.85, zoom: 7.5},
-                      ].map((hub) => (
+                  >
+                    {tw}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Group 1: Atmosphere & Time */}
+            <LayerGroup title={isRtl ? 'الغلاف الجوي والوقت' : 'Atmosphere & Time'}>
+              <LayerCard
+                layerId="terminator"
+                active={layers.terminator}
+                accentClass="border-amber-300/60 bg-amber-300/10"
+                dotClass="bg-amber-300"
+                icon={<SunMoon className="h-4 w-4 text-amber-300" />}
+                label={s.layers.terminator.label}
+                desc={s.layers.terminator.desc}
+                opacity={layerOpacity.terminator ?? 0.34}
+                onOpacityChange={(v) => setLayerOpacity('terminator', v)}
+                onToggle={() => toggleLayer('terminator')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="radar"
+                active={layers.radar}
+                accentClass="border-sky-400/60 bg-sky-400/10"
+                dotClass="bg-sky-400"
+                icon={<CloudRain className="h-4 w-4 text-sky-400" />}
+                label={s.layers.radar.label}
+                desc={s.layers.radar.desc}
+                badge={
+                  layers.radar
+                    ? radarLoading
+                      ? s.layers.loading
+                      : radarFramesCount > 0
+                        ? `${radarFramesCount}f`
+                        : '—'
+                    : undefined
+                }
+                opacity={layerOpacity.radar ?? 0.68}
+                onOpacityChange={(v) => setLayerOpacity('radar', v)}
+                onToggle={() => toggleLayer('radar')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="wind"
+                active={layers.wind}
+                accentClass="border-purple-400/60 bg-purple-400/10"
+                dotClass="bg-purple-400"
+                icon={<Wind className="h-4 w-4 text-purple-400" />}
+                label={s.layers.wind.label}
+                desc={s.layers.wind.desc}
+                badge={
+                  layers.wind
+                    ? windLoading
+                      ? s.layers.loading
+                      : s.layers.activeCount(windCount)
+                    : undefined
+                }
+                opacity={layerOpacity.wind ?? 0.9}
+                onOpacityChange={(v) => setLayerOpacity('wind', v)}
+                onToggle={() => toggleLayer('wind')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="satelliteImagery"
+                active={layers.satelliteImagery}
+                accentClass="border-emerald-400/60 bg-emerald-400/10"
+                dotClass="bg-emerald-400"
+                icon={<Satellite className="h-4 w-4 text-emerald-400" />}
+                label={s.layers.satelliteImagery.label}
+                desc={s.layers.satelliteImagery.desc}
+                badge={layers.satelliteImagery ? 'GIBS' : undefined}
+                opacity={layerOpacity.satelliteImagery ?? 0.78}
+                onOpacityChange={(v) => setLayerOpacity('satelliteImagery', v)}
+                onToggle={() => toggleLayer('satelliteImagery')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="boundaries"
+                active={layers.boundaries}
+                accentClass="border-primary/60 bg-primary/10"
+                dotClass="bg-primary"
+                icon={<Globe2 className="h-4 w-4 text-primary" />}
+                label={s.layers.boundaries.label}
+                desc={s.layers.boundaries.desc}
+                onToggle={() => toggleLayer('boundaries')}
+                isRtl={isRtl}
+              />
+            </LayerGroup>
+
+            {/* Group 2: Live Motion & Space */}
+            <LayerGroup title={isRtl ? 'الحركة المباشرة والفضاء' : 'Live Motion & Space'}>
+              <LayerCard
+                layerId="aircraft"
+                active={layers.aircraft}
+                accentClass="border-amber-400/60 bg-amber-400/10"
+                dotClass="bg-amber-400"
+                icon={<Plane className="h-4 w-4 text-amber-400" />}
+                label={s.layers.aircraft.label}
+                desc={s.layers.aircraft.desc}
+                badge={
+                  layers.aircraft
+                    ? aircraftLoading && aircraftCount === 0
+                      ? s.layers.loading
+                      : aircraftError && aircraftCount === 0
+                        ? '!'
+                        : `${aircraftCount}`
+                    : undefined
+                }
+                onToggle={() => toggleLayer('aircraft')}
+                isRtl={isRtl}
+                extra={
+                  layers.aircraft && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
+                        <span>
+                          {aircraftUpdatedAt > 0
+                            ? new Date(aircraftUpdatedAt).toLocaleTimeString()
+                            : s.layers.loading}
+                        </span>
                         <button
-                          key={hub.label}
                           type="button"
-                          onClick={() => requestFlyTo(hub.lon, hub.lat, hub.zoom)}
-                          className="rounded border border-border bg-card/70 px-1.5 py-0.5 text-[10px] font-medium text-foreground transition-colors hover:border-emerald-400 hover:text-emerald-400 cursor-pointer"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRefreshAircraft();
+                          }}
+                          className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer"
                         >
-                          {hub.label}
+                          <RefreshCw className="h-3 w-3" />
+                          {s.refreshAircraft}
                         </button>
-                      ))}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          {label: isRtl ? 'الشرق الأوسط' : 'MENA', lat: 29.0, lon: 41.0, zoom: 5.0},
+                          {label: isRtl ? 'أوروبا' : 'Europe', lat: 48.5, lon: 10.0, zoom: 5.2},
+                          {label: isRtl ? 'أمريكا' : 'US East', lat: 39.5, lon: -77.0, zoom: 5.2},
+                          {label: isRtl ? 'شرق آسيا' : 'Asia', lat: 31.2, lon: 121.0, zoom: 5.0},
+                        ].map((hub) => (
+                          <button
+                            key={hub.label}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              requestFlyTo(hub.lon, hub.lat, hub.zoom);
+                            }}
+                            className="rounded border border-border bg-card/80 px-1.5 py-0.5 text-[10px] font-medium hover:border-amber-400 hover:text-amber-400 cursor-pointer"
+                          >
+                            {hub.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <p>{s.layers.shipsHint}</p>
-                  </div>
-                )}
-              </div>
+                  )
+                }
+              />
 
-              {/* Earthquakes (USGS) */}
-              <div className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Activity className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.earthquakes.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.earthquakes.desc}</p>
+              <LayerCard
+                layerId="ships"
+                active={layers.ships}
+                accentClass="border-emerald-400/60 bg-emerald-400/10"
+                dotClass="bg-emerald-400"
+                icon={<Ship className="h-4 w-4 text-emerald-400" />}
+                label={s.layers.ships.label}
+                desc={s.layers.ships.desc}
+                badge={layers.ships ? `${vesselCount}` : undefined}
+                onToggle={() => toggleLayer('ships')}
+                isRtl={isRtl}
+                extra={
+                  layers.ships && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
+                        <span
+                          className={cn(
+                            vesselStatus === 'connected' && 'text-emerald-400',
+                            vesselStatus === 'error' && vesselCount === 0 && 'text-rose-400',
+                          )}
+                        >
+                          {vesselUpdatedAt > 0
+                            ? new Date(vesselUpdatedAt).toLocaleTimeString()
+                            : vesselStatusNote || s.layers.streamConnecting}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRefreshShips();
+                          }}
+                          className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          {s.refreshShips}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          {label: s.inspector.balticHub, lat: 59.8, lon: 22.8, zoom: 6.2},
+                          {label: s.inspector.suezHub, lat: 30.4, lon: 32.35, zoom: 7.2},
+                          {label: s.inspector.gibraltarHub, lat: 36.0, lon: -5.4, zoom: 7.2},
+                          {label: s.inspector.singaporeHub, lat: 1.22, lon: 103.85, zoom: 7.5},
+                        ].map((hub) => (
+                          <button
+                            key={hub.label}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              requestFlyTo(hub.lon, hub.lat, hub.zoom);
+                            }}
+                            className="rounded border border-border bg-card/80 px-1.5 py-0.5 text-[10px] font-medium hover:border-emerald-400 hover:text-emerald-400 cursor-pointer"
+                          >
+                            {hub.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                  <Switch checked={layers.earthquakes} onCheckedChange={() => toggleLayer('earthquakes')} />
-                </div>
-                {layers.earthquakes && (
-                  <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    {earthquakesLoading ? s.layers.loading : s.layers.activeCount(earthquakesCount)}
-                  </p>
-                )}
-              </div>
+                  )
+                }
+              />
 
-              {/* Natural Disasters (NASA EONET) */}
-              <div className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Flame className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.disasters.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.disasters.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.disasters} onCheckedChange={() => toggleLayer('disasters')} />
-                </div>
-                {layers.disasters && (
-                  <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    {disastersLoading ? s.layers.loading : s.layers.activeCount(disastersCount)}
-                  </p>
-                )}
-              </div>
+              <LayerCard
+                layerId="satellites"
+                active={layers.satellites}
+                accentClass="border-cyan-300/60 bg-cyan-300/10"
+                dotClass="bg-cyan-300"
+                icon={<Orbit className="h-4 w-4 text-cyan-300" />}
+                label={s.layers.satellites.label}
+                desc={s.layers.satellites.desc}
+                badge={
+                  layers.satellites
+                    ? satellitesLoading || (issLoading && satellitesCount === 0)
+                      ? '…'
+                      : satellitesCount > 0
+                        ? `${satellitesCount}`
+                        : issActive
+                          ? 'ISS'
+                          : '—'
+                    : undefined
+                }
+                onToggle={() => toggleLayer('satellites')}
+                isRtl={isRtl}
+              />
+            </LayerGroup>
 
-              {/* Live ISS Satellite & Orbit */}
-              <div className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Orbit className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.satellites.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.satellites.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.satellites} onCheckedChange={() => toggleLayer('satellites')} />
-                </div>
-                {layers.satellites && (
-                  <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    {issLoading ? s.layers.loading : issActive ? 'ISS (ZARYA) · Live' : s.layers.errorFetch}
-                  </p>
-                )}
-              </div>
+            {/* Group 3: Hazards & Nature */}
+            <LayerGroup title={isRtl ? 'المخاطر والطبيعة' : 'Hazards & Nature'}>
+              <LayerCard
+                layerId="earthquakes"
+                active={layers.earthquakes}
+                accentClass="border-rose-400/60 bg-rose-400/10"
+                dotClass="bg-rose-400"
+                icon={<Activity className="h-4 w-4 text-rose-400" />}
+                label={s.layers.earthquakes.label}
+                desc={s.layers.earthquakes.desc}
+                badge={
+                  layers.earthquakes
+                    ? earthquakesLoading
+                      ? '…'
+                      : `${earthquakesCount}`
+                    : undefined
+                }
+                opacity={layerOpacity.earthquakes ?? 0.9}
+                onOpacityChange={(v) => setLayerOpacity('earthquakes', v)}
+                onToggle={() => toggleLayer('earthquakes')}
+                isRtl={isRtl}
+              />
 
-              {/* Submarine Internet Cables */}
-              <div className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Cable className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.cables.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.cables.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.cables} onCheckedChange={() => toggleLayer('cables')} />
-                </div>
-                {layers.cables && (
-                  <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    {cablesLoading ? s.layers.loading : s.layers.activeCount(cablesCount)}
-                  </p>
-                )}
-              </div>
+              <LayerCard
+                layerId="disasters"
+                active={layers.disasters}
+                accentClass="border-orange-400/60 bg-orange-400/10"
+                dotClass="bg-orange-400"
+                icon={<Flame className="h-4 w-4 text-orange-400" />}
+                label={s.layers.disasters.label}
+                desc={s.layers.disasters.desc}
+                badge={
+                  layers.disasters ? (disastersLoading ? '…' : `${disastersCount}`) : undefined
+                }
+                onToggle={() => toggleLayer('disasters')}
+                isRtl={isRtl}
+              />
 
-              {/* Major Power Plants (WRI) */}
-              <div className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Zap className="mt-0.5 h-4 w-4 shrink-0 text-yellow-400" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.powerPlants.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.powerPlants.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.powerPlants} onCheckedChange={() => toggleLayer('powerPlants')} />
-                </div>
-                {layers.powerPlants && (
-                  <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    {powerPlantsLoading ? s.layers.loading : s.layers.activeCount(powerPlantsCount)}
-                  </p>
-                )}
-              </div>
+              <LayerCard
+                layerId="biodiversity"
+                active={layers.biodiversity}
+                accentClass="border-lime-400/60 bg-lime-400/10"
+                dotClass="bg-lime-400"
+                icon={<Leaf className="h-4 w-4 text-lime-400" />}
+                label={s.layers.biodiversity.label}
+                desc={s.layers.biodiversity.desc}
+                badge={
+                  layers.biodiversity
+                    ? biodiversityLoading
+                      ? '…'
+                      : `${biodiversityCount}`
+                    : undefined
+                }
+                opacity={layerOpacity.biodiversity ?? 0.85}
+                onOpacityChange={(v) => setLayerOpacity('biodiversity', v)}
+                onToggle={() => toggleLayer('biodiversity')}
+                isRtl={isRtl}
+              />
+            </LayerGroup>
 
-              {/* Major Airports */}
-              <div className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <PlaneLanding className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.airports.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.airports.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.airports} onCheckedChange={() => toggleLayer('airports')} />
-                </div>
-                {layers.airports && (
-                  <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    {airportsLoading ? s.layers.loading : s.layers.activeCount(airportsCount)}
-                  </p>
-                )}
-              </div>
+            {/* Group 4: Heritage, Infrastructure & Media */}
+            <LayerGroup title={isRtl ? 'التراث والبنية والإعلام' : 'Heritage, Infrastructure & Media'}>
+              <LayerCard
+                layerId="heritage"
+                active={layers.heritage}
+                accentClass="border-amber-300/60 bg-amber-300/10"
+                dotClass="bg-amber-300"
+                icon={<Landmark className="h-4 w-4 text-amber-300" />}
+                label={s.layers.heritage.label}
+                desc={s.layers.heritage.desc}
+                badge={layers.heritage ? (heritageLoading ? '…' : `${heritageCount}`) : undefined}
+                opacity={layerOpacity.heritage ?? 0.95}
+                onOpacityChange={(v) => setLayerOpacity('heritage', v)}
+                onToggle={() => toggleLayer('heritage')}
+                isRtl={isRtl}
+              />
 
-              {/* Major Seaports */}
-              <div className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <Anchor className="mt-0.5 h-4 w-4 shrink-0 text-teal-400" />
-                    <div>
-                      <p className="text-xs font-medium text-foreground">{s.layers.ports.label}</p>
-                      <p className="text-[11px] text-muted-foreground">{s.layers.ports.desc}</p>
-                    </div>
-                  </div>
-                  <Switch checked={layers.ports} onCheckedChange={() => toggleLayer('ports')} />
-                </div>
-                {layers.ports && (
-                  <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                    {portsLoading ? s.layers.loading : s.layers.activeCount(portsCount)}
-                  </p>
-                )}
-              </div>
-            </div>
+              <LayerCard
+                layerId="cables"
+                active={layers.cables}
+                accentClass="border-indigo-400/60 bg-indigo-400/10"
+                dotClass="bg-indigo-400"
+                icon={<Cable className="h-4 w-4 text-indigo-400" />}
+                label={s.layers.cables.label}
+                desc={s.layers.cables.desc}
+                badge={layers.cables ? (cablesLoading ? '…' : `${cablesCount}`) : undefined}
+                opacity={layerOpacity.cables ?? 0.78}
+                onOpacityChange={(v) => setLayerOpacity('cables', v)}
+                onToggle={() => toggleLayer('cables')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="powerPlants"
+                active={layers.powerPlants}
+                accentClass="border-yellow-400/60 bg-yellow-400/10"
+                dotClass="bg-yellow-400"
+                icon={<Zap className="h-4 w-4 text-yellow-400" />}
+                label={s.layers.powerPlants.label}
+                desc={s.layers.powerPlants.desc}
+                badge={
+                  layers.powerPlants ? (powerPlantsLoading ? '…' : `${powerPlantsCount}`) : undefined
+                }
+                onToggle={() => toggleLayer('powerPlants')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="airports"
+                active={layers.airports}
+                accentClass="border-sky-400/60 bg-sky-400/10"
+                dotClass="bg-sky-400"
+                icon={<PlaneLanding className="h-4 w-4 text-sky-400" />}
+                label={s.layers.airports.label}
+                desc={s.layers.airports.desc}
+                badge={layers.airports ? (airportsLoading ? '…' : `${airportsCount}`) : undefined}
+                onToggle={() => toggleLayer('airports')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="ports"
+                active={layers.ports}
+                accentClass="border-teal-400/60 bg-teal-400/10"
+                dotClass="bg-teal-400"
+                icon={<Anchor className="h-4 w-4 text-teal-400" />}
+                label={s.layers.ports.label}
+                desc={s.layers.ports.desc}
+                badge={layers.ports ? (portsLoading ? '…' : `${portsCount}`) : undefined}
+                onToggle={() => toggleLayer('ports')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="radio"
+                active={layers.radio}
+                accentClass="border-cyan-400/60 bg-cyan-400/10"
+                dotClass="bg-cyan-400"
+                icon={<Radio className="h-4 w-4 text-accent-cyan" />}
+                label={s.layers.radio.label}
+                desc={s.layers.radio.desc}
+                badge={
+                  layers.radio && selectedCountryRadioCount > 0
+                    ? `${selectedCountryRadioCount}`
+                    : undefined
+                }
+                onToggle={() => toggleLayer('radio')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="cameras"
+                active={layers.cameras}
+                accentClass="border-purple-400/60 bg-purple-400/10"
+                dotClass="bg-purple-400"
+                icon={<Camera className="h-4 w-4 text-purple-400" />}
+                label={s.layers.cameras.label}
+                desc={s.layers.cameras.desc}
+                badge={
+                  layers.cameras && selectedCountryCameraCount > 0
+                    ? `${selectedCountryCameraCount}`
+                    : undefined
+                }
+                onToggle={() => toggleLayer('cameras')}
+                isRtl={isRtl}
+              />
+            </LayerGroup>
 
             <div className="space-y-2 border-t border-border pt-3">
               <p className="text-xs font-medium text-foreground">{s.layers.basemap}</p>
@@ -515,10 +819,34 @@ export function AtlasSidePanel({
               </div>
             </div>
 
-            <div className="flex items-center justify-between border-y border-border py-2.5">
-              <span className="text-xs text-foreground">{s.filters.coordsToggle}</span>
-              <Switch checked={showMapCoordinates} onCheckedChange={setShowMapCoordinates} />
-            </div>
+            <button
+              type="button"
+              onClick={() => setShowMapCoordinates(!showMapCoordinates)}
+              className={cn(
+                'flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-xs transition-colors cursor-pointer',
+                showMapCoordinates
+                  ? 'border-primary/60 bg-primary/10 text-foreground'
+                  : 'border-border bg-background/40 text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <span>{s.filters.coordsToggle}</span>
+              {showMapCoordinates && <Check className="h-3.5 w-3.5 text-primary" />}
+            </button>
+
+            {countryFilterIso2 && (
+              <div className="flex items-center justify-between rounded-md border border-amber-400/40 bg-amber-400/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+                <span>
+                  {isRtl ? `تصفية حسب الدولة: ${countryFilterIso2}` : `Filtered country: ${countryFilterIso2}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCountryFilterIso2(null)}
+                  className="hover:underline cursor-pointer"
+                >
+                  {isRtl ? 'إلغاء' : 'Clear'}
+                </button>
+              </div>
+            )}
 
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
@@ -528,32 +856,46 @@ export function AtlasSidePanel({
                 </span>
               </div>
               <ul className="space-y-1">
-                {filteredCountries.map((country) => (
-                  <li key={country.cca3}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (country.ccn3) {
-                          selectCountry(country.ccn3, 'info');
+                {filteredCountries.map((country) => {
+                  const isFiltered = countryFilterIso2 === country.cca2;
+                  return (
+                    <li key={country.cca3} className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectCountry(country.ccn3 || country.cca3, 'info', country.nameCommon);
                           requestFlyTo(country.latlng[1], country.latlng[0], 4.5);
-                        }
-                      }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors hover:bg-accent cursor-pointer"
-                    >
-                      {country.flagPng && (
-                        <img
-                          src={country.flagPng}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="h-3.5 w-5 shrink-0 rounded-[2px] border border-border object-cover"
-                        />
-                      )}
-                      <span className="truncate font-medium text-foreground">
-                        {isRtl ? country.nameArabic : country.nameCommon}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors hover:bg-accent cursor-pointer"
+                      >
+                        {country.flagPng && (
+                          <img
+                            src={country.flagPng}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="h-3.5 w-5 shrink-0 rounded-[2px] border border-border object-cover"
+                          />
+                        )}
+                        <span className="truncate font-medium text-foreground">
+                          {isRtl ? country.nameArabic : country.nameCommon}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCountryFilterIso2(isFiltered ? null : country.cca2)}
+                        title={isRtl ? 'تصفية الطبقات لهذه الدولة' : 'Filter overlays to this country'}
+                        className={cn(
+                          'shrink-0 rounded border px-1.5 py-0.5 text-[9.5px] cursor-pointer',
+                          isFiltered
+                            ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                            : 'border-border text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {isFiltered ? (isRtl ? 'مفعّل' : 'On') : isRtl ? 'فلتر' : 'Filter'}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           </>
@@ -624,6 +966,10 @@ export function AtlasSidePanel({
               </div>
             </div>
 
+            <PrayerReminderSettings isRtl={isRtl} />
+
+            <PWAInstallButton />
+
             <Button variant="outline" size="sm" className="w-full" onClick={resetPreferences}>
               {t.settings.resetDefaults}
             </Button>
@@ -656,5 +1002,273 @@ export function AtlasSidePanel({
         )}
       </div>
     </aside>
+  );
+}
+
+function PrayerReminderSettings({isRtl}: {isRtl: boolean}) {
+  const prayerReminder = useFavoritesStore((s) => s.prayerReminder);
+  const setPrayerReminder = useFavoritesStore((s) => s.setPrayerReminder);
+  const favoriteCitiesCount = useFavoritesStore((s) => s.favoriteCities.length);
+  const [notifStatus, setNotifStatus] = useState<string | null>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
+  );
+
+  const requestBrowserPermission = async () => {
+    if (typeof Notification === 'undefined') {
+      setNotifStatus('unsupported');
+      return;
+    }
+    try {
+      const res = await Notification.requestPermission();
+      setNotifStatus(res);
+      if (res === 'granted') {
+        setPrayerReminder({browserNotify: true, enabled: true});
+      }
+    } catch {
+      setNotifStatus('denied');
+    }
+  };
+
+  return (
+    <div className="space-y-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Bell className="h-3.5 w-3.5 text-emerald-400" />
+          <p className="text-xs font-medium text-foreground">
+            {isRtl ? 'تنبيهات أوقات الصلاة' : 'Prayer Reminders'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setPrayerReminder({enabled: !prayerReminder.enabled})}
+          className={cn(
+            'rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition-colors cursor-pointer',
+            prayerReminder.enabled
+              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300'
+              : 'border-border bg-card text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {prayerReminder.enabled ? (isRtl ? 'مفعّل' : 'On') : isRtl ? 'معطّل' : 'Off'}
+        </button>
+      </div>
+
+      <p className="text-[10.5px] leading-snug text-muted-foreground">
+        {favoriteCitiesCount > 0
+          ? isRtl
+            ? `يتم تذكيرك بصلاة مدنك المثبتة في المفضلة (${favoriteCitiesCount}).`
+            : `Reminds you before prayers for your ${favoriteCitiesCount} pinned city/cities.`
+          : isRtl
+            ? 'ثبّت مدينة واحدة على الأقل (زر النجمة ★) داخل تبويب الصلاة لتفعيل التنبيهات.'
+            : 'Pin at least one city (★) inside the Prayer tab to receive reminders.'}
+      </p>
+
+      {prayerReminder.enabled && (
+        <div className="space-y-2 border-t border-border/50 pt-2">
+          <div className="space-y-1">
+            <span className="text-[10px] text-muted-foreground">
+              {isRtl ? 'التنبيه قبل الأذان بـ' : 'Remind before prayer'}
+            </span>
+            <div className="grid grid-cols-4 gap-1">
+              {[0, 5, 10, 15].map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => setPrayerReminder({leadMinutes: mins})}
+                  className={cn(
+                    'rounded border py-1 font-mono text-[10px] font-medium transition-colors cursor-pointer',
+                    prayerReminder.leadMinutes === mins
+                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300'
+                      : 'border-border bg-background/50 text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {mins === 0 ? (isRtl ? 'الأذان' : '0m') : `${mins}m`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPrayerReminder({soundEnabled: !prayerReminder.soundEnabled})}
+              className={cn(
+                'flex flex-1 items-center justify-center gap-1 rounded border py-1.5 text-[10.5px] font-medium transition-colors cursor-pointer',
+                prayerReminder.soundEnabled
+                  ? 'border-emerald-400/60 bg-emerald-500/15 text-foreground'
+                  : 'border-border text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <Volume2 className="h-3 w-3" />
+              {isRtl ? 'نغمة هادئة' : 'Soft chime'}
+            </button>
+            <button
+              type="button"
+              onClick={() => playGentlePrayerChime()}
+              className="rounded border border-border bg-background/60 px-2.5 py-1.5 text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              {isRtl ? 'تجربة' : 'Test'}
+            </button>
+          </div>
+
+          {notifStatus !== 'unsupported' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (notifStatus === 'granted') {
+                  setPrayerReminder({browserNotify: !prayerReminder.browserNotify});
+                } else {
+                  requestBrowserPermission();
+                }
+              }}
+              className={cn(
+                'w-full rounded border py-1.5 text-[10.5px] font-medium transition-colors cursor-pointer',
+                prayerReminder.browserNotify && notifStatus === 'granted'
+                  ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
+                  : 'border-border bg-background/40 text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {notifStatus === 'granted'
+                ? prayerReminder.browserNotify
+                  ? isRtl
+                    ? 'إشعارات المتصفح: مفعّلة'
+                    : 'Browser notifications: On'
+                  : isRtl
+                    ? 'إشعارات المتصفح: متوقفة'
+                    : 'Browser notifications: Off'
+                : isRtl
+                  ? 'السماح بإشعارات المتصفح'
+                  : 'Allow browser notifications'}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LayerGroup({title, children}: {title: string; children: React.ReactNode}) {
+  return (
+    <div className="space-y-1.5">
+      <p className="px-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/85">
+        {title}
+      </p>
+      <div className="space-y-1.5">{children}</div>
+    </div>
+  );
+}
+
+function LayerCard({
+  layerId,
+  active,
+  accentClass,
+  dotClass,
+  icon,
+  label,
+  desc,
+  badge,
+  opacity,
+  onOpacityChange,
+  onToggle,
+  extra,
+  isRtl,
+}: {
+  layerId: AtlasLayerId;
+  active: boolean;
+  accentClass: string;
+  dotClass: string;
+  icon: React.ReactNode;
+  label: string;
+  desc: string;
+  badge?: string;
+  opacity?: number;
+  onOpacityChange?: (value: number) => void;
+  onToggle: () => void;
+  extra?: React.ReactNode;
+  isRtl: boolean;
+}) {
+  const showOpacity = active && OPACITY_SUPPORTED.has(layerId) && typeof opacity === 'number' && onOpacityChange;
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={active}
+      onClick={onToggle}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
+      className={cn(
+        'group rounded-lg border p-2.5 transition-all select-none cursor-pointer',
+        active
+          ? `${accentClass} shadow-sm`
+          : 'border-border/80 bg-background/35 hover:border-border hover:bg-background/65',
+      )}
+    >
+      <div className="flex items-start gap-2.5">
+        <div
+          className={cn(
+            'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-colors',
+            active ? 'border-white/20 bg-background/60' : 'border-border/70 bg-card/50 opacity-75 group-hover:opacity-100',
+          )}
+        >
+          {icon}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <p className={cn('truncate text-xs font-medium', active ? 'text-foreground' : 'text-foreground/85')}>
+              {label}
+            </p>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {badge && (
+                <span dir="ltr" className="rounded bg-background/70 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-foreground/90 tabular-nums">
+                  {badge}
+                </span>
+              )}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'h-2 w-2 rounded-full transition-all',
+                  active ? `${dotClass} ring-2 ring-white/25` : 'bg-muted-foreground/30',
+                )}
+              />
+            </div>
+          </div>
+          <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">{desc}</p>
+        </div>
+      </div>
+
+      {showOpacity && (
+        <div
+          className="mt-2 flex items-center gap-2 border-t border-border/50 pt-2"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span className="text-[9.5px] text-muted-foreground whitespace-nowrap">
+            {isRtl ? 'الشفافية' : 'Opacity'}
+          </span>
+          <input
+            type="range"
+            min={0.15}
+            max={1}
+            step={0.05}
+            value={opacity}
+            onChange={(e) => onOpacityChange(Number(e.target.value))}
+            className="h-1 flex-1 cursor-pointer accent-primary"
+            aria-label={`${label} opacity`}
+          />
+          <span dir="ltr" className="w-7 text-end font-mono text-[9.5px] text-muted-foreground tabular-nums">
+            {Math.round(opacity * 100)}%
+          </span>
+        </div>
+      )}
+
+      {extra && (
+        <div className="mt-2 border-t border-border/50 pt-2" onClick={(e) => e.stopPropagation()}>
+          {extra}
+        </div>
+      )}
+    </div>
   );
 }

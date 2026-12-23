@@ -19,7 +19,7 @@ export function AircraftPage() {
         ],
         candidateSourceIds: ['opensky-network'],
         architectureNotes:
-          'Because Global Pulse has no backend proxy, aircraft tracking depends strictly on browser-allowed headers and provider-imposed anonymous rate limits.',
+          'Because SAQR صقر has no backend proxy, aircraft tracking depends strictly on browser-allowed headers and provider-imposed anonymous rate limits.',
       }}
     />
   );

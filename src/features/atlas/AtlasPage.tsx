@@ -1,45 +1,73 @@
 import {
   Database,
   Filter,
+  Globe,
   Layers,
   Plane,
   RotateCcw,
+  Ruler,
   Scale,
   Search,
   Settings,
   Ship,
-  X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '@/components/layout/BrandMark';
+import {OfflineIndicator, PWAInstallButton} from '@/components/pwa/PWAInstallButton';
 import {APP_CONFIG} from '@/config/app.config';
 import {AtlasAudioPlayer} from '@/features/atlas/AtlasAudioPlayer';
 import {AtlasInspectorDrawer} from '@/features/atlas/AtlasInspectorDrawer';
 import {AtlasMapCanvas} from '@/features/atlas/AtlasMapCanvas';
 import {AtlasSidePanel} from '@/features/atlas/AtlasSidePanel';
 import {CountryCompareModal} from '@/features/atlas/CountryCompareModal';
+import {FavoritesPopover} from '@/features/atlas/FavoritesPopover';
+import {GibsPlayerBar} from '@/features/atlas/GibsPlayerBar';
+import {MapLegendBadge} from '@/features/atlas/MapLegendBadge';
+import {MeasureToolBar} from '@/features/atlas/MeasureToolBar';
+import {PrayerReminderWatcher} from '@/features/atlas/PrayerReminderWatcher';
+import {ProximityAlertBanner} from '@/features/atlas/ProximityAlertBanner';
+import {RadarPlayerBar} from '@/features/atlas/RadarPlayerBar';
+import {UnifiedSearchPalette} from '@/features/atlas/UnifiedSearchPalette';
 import {
+  useActiveSatellitesQuery,
   useAircraftEnrichmentQuery,
   useCountriesQuery,
   useCountryCamerasQuery,
   useCountryRadioQuery,
+  useCountryWeatherQuery,
   useDigitrafficVesselsQuery,
   useDisastersQuery,
   useEarthquakesQuery,
+  useGbifBiodiversityQuery,
+  useGlobalWindDustQuery,
   useIssQuery,
   useLiveAircraftQuery,
   useMajorAirportsQuery,
   useMajorPortsQuery,
   useMajorPowerPlantsQuery,
+  useRainViewerQuery,
   useSubmarineCablesQuery,
+  useUnescoHeritageQuery,
+  useWorldCitiesQuery,
 } from '@/hooks/useAtlasData';
 import {useDocumentTitle} from '@/hooks/useDocumentTitle';
 import {useI18n} from '@/hooks/useI18n';
 import {ATLAS_STRINGS} from '@/i18n/atlas-strings';
+import {computeCountryProximityAlerts} from '@/lib/geo/proximity-alerts';
 import {cn} from '@/lib/utils/cn';
+import {parseAtlasShareUrl} from '@/lib/utils/deep-link';
+import {buildGibsMonthlyFrames} from '@/services/adapters/gibs.adapter';
+import {repropagateSatellites} from '@/services/adapters/satellite.adapter';
 import {openVesselStream} from '@/services/adapters/vessels.service';
 import {useAtlasStore} from '@/store/useAtlasStore';
-import type {LiveVessel, StreamConnectionState} from '@/types/atlas';
+import type {GibsLayerMode, LiveVessel, SatelliteState, StreamConnectionState, TimeWindowFilter} from '@/types/atlas';
+
+const TIME_WINDOW_MS: Record<TimeWindowFilter, number> = {
+  '1h': 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
+};
 
 export function AtlasPage() {
   const {language, isRtl} = useI18n();
@@ -50,11 +78,18 @@ export function AtlasPage() {
   const toggleLayer = useAtlasStore((state) => state.toggleLayer);
   const activePanel = useAtlasStore((state) => state.activePanel);
   const togglePanel = useAtlasStore((state) => state.togglePanel);
+  const projection = useAtlasStore((state) => state.projection);
+  const toggleProjection = useAtlasStore((state) => state.toggleProjection);
+  const timeWindow = useAtlasStore((state) => state.timeWindow);
+  const countryFilterIso2 = useAtlasStore((state) => state.countryFilterIso2);
   const selectedCountryCcn3 = useAtlasStore((state) => state.selectedCountryCcn3);
+  const selectedCountryName = useAtlasStore((state) => state.selectedCountryName);
   const selectedAircraft = useAtlasStore((state) => state.selectedAircraft);
   const selectedVessel = useAtlasStore((state) => state.selectedVessel);
-  const selectCountry = useAtlasStore((state) => state.selectCountry);
+  const selectedSatelliteId = useAtlasStore((state) => state.selectedSatellite?.id ?? null);
   const openCompare = useAtlasStore((state) => state.openCompare);
+  const measureMode = useAtlasStore((state) => state.measureMode);
+  const toggleMeasureMode = useAtlasStore((state) => state.toggleMeasureMode);
   const clearSelection = useAtlasStore((state) => state.clearSelection);
   const requestFlyTo = useAtlasStore((state) => state.requestFlyTo);
   const hasInspectorSelection = useAtlasStore((state) =>
@@ -68,7 +103,9 @@ export function AtlasPage() {
         state.selectedPort ||
         state.selectedPowerPlant ||
         state.selectedCable ||
-        state.selectedSatellite,
+        state.selectedSatellite ||
+        state.selectedHeritage ||
+        state.selectedBiodiversity,
     ),
   );
 
@@ -87,10 +124,9 @@ export function AtlasPage() {
   const [aircraftRefreshNonce, setAircraftRefreshNonce] = useState(0);
   const [vesselRefreshNonce, setVesselRefreshNonce] = useState(0);
 
-  // Compact corner search bar state (never obstructs map center)
+  // Unified search palette state (Ctrl/Cmd+K)
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Live AIS Vessel WebSocket state
   const [vesselStatus, setVesselStatus] = useState<StreamConnectionState>('idle');
@@ -99,31 +135,169 @@ export function AtlasPage() {
   const vesselMapRef = useRef(new Map<string, LiveVessel>());
 
   const countriesQuery = useCountriesQuery();
-  const selectedCountry = selectedCountryCcn3
-    ? (countriesQuery.byCcn3.get(selectedCountryCcn3) ?? null)
-    : null;
+  const selectedCountry = useMemo(() => {
+    if (!selectedCountryCcn3) return null;
+    const direct =
+      countriesQuery.byCcn3.get(selectedCountryCcn3) ??
+      countriesQuery.byCca3.get(selectedCountryCcn3.toUpperCase());
+    if (direct) return direct;
+    if (selectedCountryName) {
+      const target = selectedCountryName.toLowerCase();
+      return (
+        (countriesQuery.data ?? []).find(
+          (c) =>
+            c.nameCommon.toLowerCase() === target ||
+            c.nameOfficial.toLowerCase() === target ||
+            c.nameArabic.toLowerCase() === target,
+        ) ?? null
+      );
+    }
+    return null;
+  }, [countriesQuery.byCca3, countriesQuery.byCcn3, countriesQuery.data, selectedCountryCcn3, selectedCountryName]);
 
-  // Radio stations and public cameras are strictly scoped to the currently selected country
+  // Radio stations, weather, and public cameras are scoped to the currently selected country
   const selectedCountryRadioQuery = useCountryRadioQuery(selectedCountry?.cca2 ?? null);
   const selectedCountryCamerasQuery = useCountryCamerasQuery(selectedCountry?.cca2 ?? null);
+  const selectedCountryWeatherQuery = useCountryWeatherQuery(selectedCountry ?? null);
 
   const aircraftQuery = useLiveAircraftQuery(
     layers.aircraft,
-    {lat: mapView.lat, lon: mapView.lon},
+    {lat: mapView.lat, lon: mapView.lon, zoom: mapView.zoom, bbox: mapView.bbox},
     aircraftRefreshNonce,
   );
 
   // Digitraffic open CC BY 4.0 live Baltic AIS vessels (CORS *, ~320 ships with rich metadata)
   const digitrafficQuery = useDigitrafficVesselsQuery(layers.ships, vesselRefreshNonce);
 
-  // Lazy open-source overlay feeds (fetched ONLY when toggled ON)
-  const earthquakesQuery = useEarthquakesQuery(layers.earthquakes);
+  // Lazy open-source overlay feeds (earthquakes also fetched on country select for proximity alerts)
+  const earthquakesQuery = useEarthquakesQuery(
+    layers.earthquakes || searchOpen || Boolean(selectedCountry),
+  );
   const disastersQuery = useDisastersQuery(layers.disasters);
   const issQuery = useIssQuery(layers.satellites);
-  const airportsQuery = useMajorAirportsQuery(layers.airports);
-  const portsQuery = useMajorPortsQuery(layers.ports);
+  const satellitesQuery = useActiveSatellitesQuery(layers.satellites || searchOpen);
+  const rainViewerQuery = useRainViewerQuery(layers.radar);
+  const windQuery = useGlobalWindDustQuery(layers.wind);
+  const heritageQuery = useUnescoHeritageQuery(layers.heritage || searchOpen);
+  const biodiversityQuery = useGbifBiodiversityQuery(layers.biodiversity);
+  const airportsQuery = useMajorAirportsQuery(layers.airports || searchOpen);
+  const portsQuery = useMajorPortsQuery(layers.ports || searchOpen);
   const cablesQuery = useSubmarineCablesQuery(layers.cables);
-  const powerPlantsQuery = useMajorPowerPlantsQuery(layers.powerPlants);
+  const powerPlantsQuery = useMajorPowerPlantsQuery(layers.powerPlants || searchOpen);
+  const citiesQuery = useWorldCitiesQuery(searchOpen || Boolean(selectedCountry));
+
+  // Restore shareable Deep Link URL params once country catalog finishes loading
+  const appliedDeepLinkRef = useRef(false);
+  useEffect(() => {
+    if (appliedDeepLinkRef.current) return;
+    if (!countriesQuery.data || countriesQuery.data.length === 0) return;
+    appliedDeepLinkRef.current = true;
+    const parsed = parseAtlasShareUrl(window.location.search);
+    const store = useAtlasStore.getState();
+
+    if (parsed.projection) store.setProjection(parsed.projection);
+    if (parsed.enabledLayers && parsed.enabledLayers.length > 0) {
+      const partial: Partial<Record<typeof parsed.enabledLayers[number], boolean>> = {};
+      for (const id of parsed.enabledLayers) partial[id] = true;
+      store.applyPresetLayers(partial);
+    }
+    if (parsed.compare) {
+      store.openCompare(parsed.compare[0], parsed.compare[1]);
+    }
+    if (parsed.countryIso2) {
+      const target = countriesQuery.byCca2.get(parsed.countryIso2);
+      if (target && target.ccn3) {
+        store.selectCountry(target.ccn3, parsed.tab ?? 'info', target.nameCommon);
+        if (typeof parsed.lat === 'number' && typeof parsed.lon === 'number') {
+          store.requestFlyTo(parsed.lon, parsed.lat, parsed.zoom ?? 4.8);
+        } else {
+          store.requestFlyTo(target.latlng[1], target.latlng[0], 4.8);
+        }
+      }
+    } else if (typeof parsed.lat === 'number' && typeof parsed.lon === 'number') {
+      store.requestFlyTo(parsed.lon, parsed.lat, parsed.zoom ?? 4.5);
+    }
+  }, [countriesQuery.byCca2, countriesQuery.data]);
+
+  // Local orbital propagation loop (satellite.js) every 3 seconds when satellites layer is ON
+  const [propagatedSatellites, setPropagatedSatellites] = useState<SatelliteState[]>([]);
+  useEffect(() => {
+    const base = satellitesQuery.data;
+    if (!layers.satellites || !base || base.length === 0) {
+      setPropagatedSatellites([]);
+      return;
+    }
+    setPropagatedSatellites(repropagateSatellites(base, selectedSatelliteId, new Date()));
+    const id = globalThis.setInterval(() => {
+      setPropagatedSatellites(repropagateSatellites(base, selectedSatelliteId, new Date()));
+    }, 3000);
+    return () => globalThis.clearInterval(id);
+  }, [layers.satellites, satellitesQuery.data, selectedSatelliteId]);
+
+  const activeSatellites = useMemo<SatelliteState[]>(() => {
+    if (!layers.satellites) return [];
+    if (propagatedSatellites.length > 0) return propagatedSatellites;
+    return issQuery.data ? [issQuery.data] : [];
+  }, [issQuery.data, layers.satellites, propagatedSatellites]);
+
+  // RainViewer animated radar timeline state
+  const radarFrames = useMemo(
+    () => rainViewerQuery.data?.frames ?? [],
+    [rainViewerQuery.data?.frames],
+  );
+  const [radarFrameIndex, setRadarFrameIndex] = useState(0);
+  const [radarPlaying, setRadarPlaying] = useState(true);
+
+  useEffect(() => {
+    if (radarFrames.length > 0) {
+      setRadarFrameIndex(radarFrames.length - 1);
+    }
+  }, [radarFrames.length]);
+
+  useEffect(() => {
+    if (!layers.radar || !radarPlaying || radarFrames.length < 2) return;
+    const id = globalThis.setInterval(() => {
+      setRadarFrameIndex((prev) => (prev + 1) % radarFrames.length);
+    }, 750);
+    return () => globalThis.clearInterval(id);
+  }, [layers.radar, radarFrames.length, radarPlaying]);
+
+  const activeRadarFrame =
+    layers.radar && radarFrames.length > 0
+      ? radarFrames[Math.min(radarFrameIndex, radarFrames.length - 1)]
+      : null;
+
+  // NASA GIBS seasonal satellite imagery timeline state
+  const [gibsMode, setGibsMode] = useState<GibsLayerMode>('ndvi');
+  const [gibsFrameIndex, setGibsFrameIndex] = useState(11);
+  const [gibsPlaying, setGibsPlaying] = useState(false);
+
+  const gibsFrames = useMemo(
+    () => buildGibsMonthlyFrames(gibsMode, 12),
+    [gibsMode],
+  );
+
+  useEffect(() => {
+    setGibsFrameIndex(Math.max(0, gibsFrames.length - 1));
+  }, [gibsFrames.length, gibsMode]);
+
+  useEffect(() => {
+    if (!layers.satelliteImagery || !gibsPlaying || gibsFrames.length < 2) return;
+    const id = globalThis.setInterval(() => {
+      setGibsFrameIndex((prev) => (prev + 1) % gibsFrames.length);
+    }, 1400);
+    return () => globalThis.clearInterval(id);
+  }, [gibsFrames.length, gibsPlaying, layers.satelliteImagery]);
+
+  const activeGibsFrame =
+    layers.satelliteImagery && gibsFrames.length > 0
+      ? gibsFrames[Math.min(gibsFrameIndex, gibsFrames.length - 1)]
+      : null;
+
+  const activeLayerCount = useMemo(
+    () => Object.values(layers).filter(Boolean).length,
+    [layers],
+  );
 
   // Merge Digitraffic REST + Open Waters WebSocket vessels cleanly by MMSI
   const mergedVessels = useMemo(() => {
@@ -175,20 +349,55 @@ export function AtlasPage() {
   // Fetch route (origin/destination), airline, model & photo once for selected aircraft
   const aircraftEnrichmentQuery = useAircraftEnrichmentQuery(liveSelectedAircraft);
 
-  // Keyboard shortcuts: Ctrl/Cmd+K opens search, Escape closes search or selection
+  // Filter dynamic overlays by selected Time Window & optional Country ISO-2 filter
+  const filteredCountry = useMemo(() => {
+    if (!countryFilterIso2) return null;
+    const upper = countryFilterIso2.toUpperCase();
+    return (countriesQuery.data ?? []).find((c) => c.cca2.toUpperCase() === upper) ?? null;
+  }, [countriesQuery.data, countryFilterIso2]);
+
+  const filteredEarthquakes = useMemo(() => {
+    const cutoff = Date.now() - TIME_WINDOW_MS[timeWindow];
+    return (earthquakesQuery.data ?? []).filter((q) => q.time >= cutoff);
+  }, [earthquakesQuery.data, timeWindow]);
+
+  const filteredDisasters = useMemo(() => {
+    const cutoff = Date.now() - TIME_WINDOW_MS[timeWindow];
+    return (disastersQuery.data ?? []).filter((d) => {
+      const ts = Date.parse(d.date);
+      return Number.isNaN(ts) || ts >= cutoff;
+    });
+  }, [disastersQuery.data, timeWindow]);
+
+  const filteredHeritageSites = useMemo(() => {
+    const all = heritageQuery.data ?? [];
+    if (!countryFilterIso2) return all;
+    const upper = countryFilterIso2.toUpperCase();
+    return all.filter((h) => h.isoCodes.some((code) => code.toUpperCase() === upper));
+  }, [heritageQuery.data, countryFilterIso2]);
+
+  const filteredPowerPlants = useMemo(() => {
+    const all = powerPlantsQuery.data ?? [];
+    if (!countryFilterIso2) return all;
+    const upper = countryFilterIso2.toUpperCase();
+    const cca3 = filteredCountry?.cca3?.toUpperCase() ?? '';
+    return all.filter((p) => {
+      const code = p.countryCode.toUpperCase();
+      return code === upper || (cca3 !== '' && code === cca3);
+    });
+  }, [countryFilterIso2, filteredCountry?.cca3, powerPlantsQuery.data]);
+
+  // Keyboard shortcuts: Ctrl/Cmd+K opens unified search, Escape closes search or selection
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setSearchOpen(true);
-        requestAnimationFrame(() => searchInputRef.current?.focus());
         return;
       }
       if (event.key === 'Escape') {
         if (searchOpen) {
           setSearchOpen(false);
-          setSearchText('');
-          searchInputRef.current?.blur();
         } else if (hasInspectorSelection) {
           clearSelection();
         }
@@ -197,12 +406,6 @@ export function AtlasPage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [clearSelection, hasInspectorSelection, searchOpen]);
-
-  useEffect(() => {
-    if (searchOpen) {
-      requestAnimationFrame(() => searchInputRef.current?.focus());
-    }
-  }, [searchOpen]);
 
   // Bucketed viewport center so panning re-subscribes Open Waters WS cleanly without jitter
   const wsLatBucket = Math.round(mapView.lat * 2) / 2;
@@ -275,21 +478,6 @@ export function AtlasPage() {
     [],
   );
 
-  const searchMatches = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    if (!q) return [];
-    return (countriesQuery.data ?? [])
-      .filter(
-        (c) =>
-          c.nameCommon.toLowerCase().includes(q) ||
-          c.nameArabic.toLowerCase().includes(q) ||
-          c.cca2.toLowerCase() === q ||
-          c.cca3.toLowerCase() === q ||
-          c.capital.some((cap) => cap.toLowerCase().includes(q)),
-      )
-      .slice(0, 8);
-  }, [countriesQuery.data, searchText]);
-
   const handleResetView = () => {
     requestFlyTo(
       APP_CONFIG.defaultMapView.longitude,
@@ -302,6 +490,17 @@ export function AtlasPage() {
   const effectiveVesselStatus: StreamConnectionState =
     mergedVessels.length > 0 ? 'connected' : vesselStatus;
 
+  const activeProximityAlerts = useMemo(
+    () =>
+      computeCountryProximityAlerts({
+        country: selectedCountry ?? null,
+        weather: selectedCountryWeatherQuery.data,
+        earthquakes: earthquakesQuery.data ?? [],
+        disasters: disastersQuery.data ?? [],
+      }),
+    [selectedCountry, selectedCountryWeatherQuery.data, earthquakesQuery.data, disastersQuery.data],
+  );
+
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-background text-foreground">
       {/* Full-screen Interactive World Map */}
@@ -311,13 +510,18 @@ export function AtlasPage() {
         cameras={selectedCountry ? (selectedCountryCamerasQuery.data ?? []) : []}
         aircraft={layers.aircraft ? (aircraftQuery.data ?? []) : []}
         vessels={mergedVessels}
-        earthquakes={layers.earthquakes ? (earthquakesQuery.data ?? []) : []}
-        disasters={layers.disasters ? (disastersQuery.data ?? []) : []}
+        earthquakes={layers.earthquakes ? filteredEarthquakes : []}
+        disasters={layers.disasters ? filteredDisasters : []}
         airports={layers.airports ? (airportsQuery.data ?? []) : []}
         ports={layers.ports ? (portsQuery.data ?? []) : []}
         cablesGeoJson={layers.cables ? (cablesQuery.data ?? null) : null}
-        powerPlants={layers.powerPlants ? (powerPlantsQuery.data ?? []) : []}
-        satellite={layers.satellites ? (issQuery.data ?? null) : null}
+        powerPlants={layers.powerPlants ? filteredPowerPlants : []}
+        satellites={activeSatellites}
+        heritageSites={layers.heritage ? filteredHeritageSites : []}
+        biodiversitySightings={layers.biodiversity ? (biodiversityQuery.data ?? []) : []}
+        windPoints={layers.wind ? (windQuery.data ?? []) : []}
+        radarFrame={activeRadarFrame}
+        gibsFrame={activeGibsFrame}
         selectedAircraft={liveSelectedAircraft}
         selectedVessel={liveSelectedVessel}
         aircraftRoute={aircraftEnrichmentQuery.data ?? null}
@@ -335,108 +539,31 @@ export function AtlasPage() {
             </span>
           </div>
 
-          {/* Expandable Corner Search Control */}
-          <div className="relative">
-            {!searchOpen ? (
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                aria-label={s.searchPlaceholder}
-                title={`${s.searchPlaceholder} (Ctrl+K)`}
-                className="flex h-10 items-center gap-2 rounded-lg border border-border/90 bg-card/88 px-3 text-xs text-muted-foreground shadow-sm backdrop-blur-xl transition-colors hover:border-primary/60 hover:text-foreground cursor-pointer"
-              >
-                <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">{isRtl ? 'بحث…' : 'Search…'}</span>
-                <kbd
-                  dir="ltr"
-                  className="hidden rounded border border-border bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground lg:inline"
-                >
-                  ⌘K
-                </kbd>
-              </button>
-            ) : (
-              <div className="flex h-10 w-[min(calc(100vw-11rem),280px)] items-center gap-2 rounded-lg border border-primary/70 bg-card/95 px-3 shadow-md backdrop-blur-xl sm:w-72">
-                <Search className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                <input
-                  ref={searchInputRef}
-                  value={searchText}
-                  onBlur={() => {
-                    setTimeout(() => {
-                      if (!searchText.trim()) {
-                        setSearchOpen(false);
-                      }
-                    }, 160);
-                  }}
-                  onChange={(e) => setSearchText(e.target.value)}
-                  placeholder={s.searchPlaceholder}
-                  aria-label={s.searchPlaceholder}
-                  className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none sm:text-sm"
-                />
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setSearchText('');
-                    setSearchOpen(false);
-                  }}
-                  aria-label={s.closePanel}
-                  className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
+          {/* Unified Global Search Trigger */}
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label={isRtl ? 'بحث شامل في كل الكيانات' : 'Unified global search'}
+            title={`${isRtl ? 'بحث شامل' : 'Search everything'} (Ctrl+K)`}
+            className="flex h-10 items-center gap-2 rounded-lg border border-border/90 bg-card/88 px-3 text-xs text-muted-foreground shadow-sm backdrop-blur-xl transition-colors hover:border-primary/60 hover:text-foreground cursor-pointer"
+          >
+            <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">
+              {isRtl ? 'بحث شامل…' : 'Search everything…'}
+            </span>
+            <kbd
+              dir="ltr"
+              className="hidden rounded border border-border bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground lg:inline"
+            >
+              ⌘K
+            </kbd>
+          </button>
 
-            {searchOpen && searchText.trim().length > 0 && (
-              <div className="absolute start-0 top-11 z-30 w-[min(calc(100vw-2rem),320px)] overflow-hidden rounded-lg border border-border bg-popover/98 shadow-xl backdrop-blur-xl">
-                {searchMatches.length === 0 ? (
-                  <p className="px-3.5 py-3 text-xs text-muted-foreground">{s.searchNoResults}</p>
-                ) : (
-                  <ul className="max-h-72 divide-y divide-border overflow-y-auto">
-                    {searchMatches.map((country) => (
-                      <li key={country.cca3}>
-                        <button
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            if (country.ccn3) {
-                              selectCountry(country.ccn3, 'info');
-                              requestFlyTo(country.latlng[1], country.latlng[0], 4.6);
-                            }
-                            setSearchText('');
-                            setSearchOpen(false);
-                          }}
-                          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-start text-xs transition-colors hover:bg-accent cursor-pointer"
-                        >
-                          {country.flagPng && (
-                            <img
-                              src={country.flagPng}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="h-3.5 w-5 shrink-0 rounded-[2px] border border-border object-cover"
-                            />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium text-foreground">
-                              {isRtl ? country.nameArabic : country.nameCommon}
-                            </p>
-                            {country.capital[0] && (
-                              <p className="truncate text-[10px] text-muted-foreground">
-                                {country.capital[0]}
-                              </p>
-                            )}
-                          </div>
-                          <span className="ms-auto font-mono text-[10px] text-muted-foreground">
-                            {country.cca2}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </div>
+          {/* Favorites Quick-Access Popover */}
+          <FavoritesPopover language={language} />
+
+          {/* Compact PWA Install Button (only visible when installable) */}
+          <PWAInstallButton compact />
         </div>
       </header>
 
@@ -455,15 +582,25 @@ export function AtlasPage() {
             vesselStatus={effectiveVesselStatus}
             vesselStatusNote={vesselStatusNote}
             vesselUpdatedAt={digitrafficQuery.dataUpdatedAt}
-            earthquakesCount={earthquakesQuery.data?.length ?? 0}
+            earthquakesCount={filteredEarthquakes.length}
             earthquakesLoading={earthquakesQuery.isFetching}
-            disastersCount={disastersQuery.data?.length ?? 0}
+            disastersCount={filteredDisasters.length}
             disastersLoading={disastersQuery.isFetching}
             issActive={Boolean(issQuery.data)}
             issLoading={issQuery.isFetching && !issQuery.data}
+            satellitesCount={activeSatellites.length}
+            satellitesLoading={satellitesQuery.isFetching && activeSatellites.length === 0}
+            radarFramesCount={radarFrames.length}
+            radarLoading={rainViewerQuery.isFetching && radarFrames.length === 0}
+            windCount={windQuery.data?.length ?? 0}
+            windLoading={windQuery.isFetching}
+            heritageCount={filteredHeritageSites.length}
+            heritageLoading={heritageQuery.isFetching}
+            biodiversityCount={biodiversityQuery.data?.length ?? 0}
+            biodiversityLoading={biodiversityQuery.isFetching}
             cablesCount={cablesQuery.data?.features.length ?? 0}
             cablesLoading={cablesQuery.isFetching}
-            powerPlantsCount={powerPlantsQuery.data?.length ?? 0}
+            powerPlantsCount={filteredPowerPlants.length}
             powerPlantsLoading={powerPlantsQuery.isFetching}
             airportsCount={airportsQuery.data?.length ?? 0}
             airportsLoading={airportsQuery.isFetching}
@@ -489,15 +626,63 @@ export function AtlasPage() {
             selectedVessel={liveSelectedVessel}
             aircraftEnrichment={aircraftEnrichmentQuery.data ?? null}
             aircraftEnrichmentLoading={aircraftEnrichmentQuery.isFetching}
+            earthquakes={earthquakesQuery.data ?? []}
+            disasters={disastersQuery.data ?? []}
+            mapView={mapView}
           />
         </div>
       </div>
 
-      {/* Floating Bottom Mini Radio Player + Quiet Hint + Toolbar Dock */}
+      {/* Floating Active-Layers Map Legend (bottom-start corner) */}
+      <div className="pointer-events-none absolute bottom-20 start-3 z-20 hidden sm:block">
+        <MapLegendBadge />
+      </div>
+
+      {/* Optional In-Browser Prayer Reminder Watcher & Toast */}
+      <PrayerReminderWatcher language={language} />
+
+      {/* Floating Bottom Mini Radio Player + Proximity Alert + Measure Bar + GIBS / Radar Player + Offline Badge + Quiet Hint + Toolbar Dock */}
       <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex flex-col items-center gap-2 px-3">
+        <ProximityAlertBanner alerts={activeProximityAlerts} language={language} />
+        <MeasureToolBar />
+        <OfflineIndicator />
+
+        {layers.satelliteImagery && gibsFrames.length > 0 && (
+          <GibsPlayerBar
+            mode={gibsMode}
+            onModeChange={setGibsMode}
+            frames={gibsFrames}
+            frameIndex={gibsFrameIndex}
+            isPlaying={gibsPlaying}
+            onTogglePlay={() => setGibsPlaying((p) => !p)}
+            onChangeIndex={(idx) => {
+              setGibsPlaying(false);
+              setGibsFrameIndex(idx);
+            }}
+            onClose={() => {
+              setGibsPlaying(false);
+              toggleLayer('satelliteImagery');
+            }}
+          />
+        )}
+
+        {layers.radar && radarFrames.length > 0 && (
+          <RadarPlayerBar
+            frames={radarFrames}
+            frameIndex={radarFrameIndex}
+            isPlaying={radarPlaying}
+            onTogglePlay={() => setRadarPlaying((p) => !p)}
+            onChangeIndex={(idx) => {
+              setRadarPlaying(false);
+              setRadarFrameIndex(idx);
+            }}
+            onClose={() => toggleLayer('radar')}
+          />
+        )}
+
         <AtlasAudioPlayer />
 
-        {!hasInspectorSelection && activePanel === 'none' && (
+        {!hasInspectorSelection && activePanel === 'none' && !layers.radar && !layers.satelliteImagery && !measureMode && (
           <p className="hidden rounded-md border border-border/70 bg-card/75 px-3 py-1 text-[11px] text-muted-foreground backdrop-blur-md sm:block">
             {s.clickCountryHint}
           </p>
@@ -512,6 +697,7 @@ export function AtlasPage() {
             onClick={() => togglePanel('layers')}
             icon={<Layers className="h-4 w-4" />}
             label={s.dock.layers}
+            count={activeLayerCount > 0 ? activeLayerCount : undefined}
           />
           <DockButton
             active={activePanel === 'filters'}
@@ -550,6 +736,13 @@ export function AtlasPage() {
           />
           <div className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
           <DockButton
+            active={measureMode}
+            accentClassName="text-cyan-400"
+            onClick={toggleMeasureMode}
+            icon={<Ruler className="h-4 w-4" />}
+            label={isRtl ? 'قياس المسافة' : 'Measure'}
+          />
+          <DockButton
             active={false}
             onClick={() => openCompare(selectedCountry?.cca2 ?? undefined)}
             icon={<Scale className="h-4 w-4" />}
@@ -560,6 +753,13 @@ export function AtlasPage() {
             onClick={() => togglePanel('sources')}
             icon={<Database className="h-4 w-4" />}
             label={s.dock.sources}
+          />
+          <DockButton
+            active={projection === 'globe'}
+            accentClassName="text-cyan-400"
+            onClick={toggleProjection}
+            icon={<Globe className="h-4 w-4" />}
+            label={projection === 'globe' ? (isRtl ? 'كرة 3D' : '3D Globe') : (isRtl ? 'مسطحة' : 'Flat Map')}
           />
           <DockButton
             active={activePanel === 'settings'}
@@ -578,6 +778,24 @@ export function AtlasPage() {
           </button>
         </nav>
       </div>
+
+      {/* Unified Multi-Entity Global Search Palette (Ctrl/Cmd+K) */}
+      <UnifiedSearchPalette
+        open={searchOpen}
+        query={searchText}
+        onQueryChange={setSearchText}
+        onClose={() => setSearchOpen(false)}
+        countries={countriesQuery.data ?? []}
+        airports={airportsQuery.data ?? []}
+        ports={portsQuery.data ?? []}
+        cities={citiesQuery.data ?? []}
+        aircraft={aircraftQuery.data ?? []}
+        vessels={mergedVessels}
+        satellites={activeSatellites}
+        heritageSites={heritageQuery.data ?? []}
+        powerPlants={powerPlantsQuery.data ?? []}
+        earthquakes={filteredEarthquakes}
+      />
 
       {/* Side-by-Side ECharts Country Comparison Modal */}
       <CountryCompareModal countries={countriesQuery.data ?? []} />

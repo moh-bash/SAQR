@@ -37,21 +37,29 @@ async function fetchSingleIndicator(
     const code = encodeURIComponent(iso2.toUpperCase());
     const response = await fetchPublicJson({
       sourceId: 'world-bank-indicators',
-      url: `https://api.worldbank.org/v2/country/${code}/indicator/${def.id}?format=json&mrv=5&per_page=5`,
+      url: `https://api.worldbank.org/v2/country/${code}/indicator/${def.id}?format=json&mrv=10&per_page=10`,
       schema: WorldBankResponseSchema,
       timeoutMs: 10_000,
       signal,
     });
 
     const rows = response[1] ?? [];
-    const latestValid = rows.find((entry) => entry.value !== null && Number.isFinite(entry.value));
+    const history = rows
+      .filter(
+        (entry): entry is {date: string; value: number} =>
+          entry.value !== null && Number.isFinite(entry.value),
+      )
+      .map((entry) => ({year: entry.date, value: entry.value}))
+      .sort((a, b) => Number(a.year) - Number(b.year));
+    const latestValid = history[history.length - 1] ?? null;
 
     return {
       id: def.id,
       labelKey: def.labelKey,
       value: latestValid?.value ?? null,
-      year: latestValid?.date ?? null,
+      year: latestValid?.year ?? null,
       unit: def.unit,
+      history,
     };
   } catch {
     return {
@@ -60,6 +68,7 @@ async function fetchSingleIndicator(
       value: null,
       year: null,
       unit: def.unit,
+      history: [],
     };
   }
 }
@@ -71,13 +80,20 @@ export async function fetchCountryIndicators(
   return Promise.all(INDICATOR_DEFS.map((def) => fetchSingleIndicator(iso2, def, signal)));
 }
 
-export async function fetchCountrySeries(
-  iso2: string,
-  indicatorId: 'SP.POP.TOTL' | 'NY.GDP.MKTP.CD' | 'NY.GDP.PCAP.CD' | 'SP.DYN.LE00.IN',
-  perPage = 25,
+export type CompareIndicatorId =
+  | 'SP.POP.TOTL'
+  | 'NY.GDP.MKTP.CD'
+  | 'NY.GDP.PCAP.CD'
+  | 'SP.DYN.LE00.IN'
+  | 'EG.FEC.RNEW.ZS'
+  | 'EN.GHG.CO2.PC.CE.AR5';
+
+async function fetchIndicatorRows(
+  code: string,
+  indicatorId: string,
+  perPage: number,
   signal?: AbortSignal,
 ): Promise<Array<{year: string; value: number}>> {
-  const code = encodeURIComponent(iso2.toUpperCase());
   const response = await fetchPublicJson({
     sourceId: 'world-bank-indicators',
     url: `https://api.worldbank.org/v2/country/${code}/indicator/${indicatorId}?format=json&per_page=${perPage}`,
@@ -93,4 +109,26 @@ export async function fetchCountrySeries(
     )
     .map((entry) => ({year: entry.date, value: entry.value}))
     .sort((a, b) => Number(a.year) - Number(b.year));
+}
+
+export async function fetchCountrySeries(
+  iso2: string,
+  indicatorId: CompareIndicatorId,
+  perPage = 25,
+  signal?: AbortSignal,
+): Promise<Array<{year: string; value: number}>> {
+  const code = encodeURIComponent(iso2.toUpperCase());
+  try {
+    const primary = await fetchIndicatorRows(code, indicatorId, perPage, signal);
+    if (primary.length > 0) return primary;
+  } catch {
+    // Fall through to legacy indicator fallback if applicable
+  }
+  if (indicatorId === 'EN.GHG.CO2.PC.CE.AR5') {
+    return fetchIndicatorRows(code, 'EN.ATM.CO2E.PC', perPage, signal).catch(() => []);
+  }
+  if (indicatorId === 'EG.FEC.RNEW.ZS') {
+    return fetchIndicatorRows(code, 'EG.ELC.RNEW.ZS', perPage, signal).catch(() => []);
+  }
+  return [];
 }

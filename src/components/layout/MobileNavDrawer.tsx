@@ -44,7 +44,7 @@ export function MobileNavDrawer() {
             {t.nav.mobileNavDescription}
           </RadixDialog.Description>
 
-          <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
+          <nav className="saqr-scroll flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const label = t.nav.items[item.id as keyof typeof t.nav.items] ?? item.label;

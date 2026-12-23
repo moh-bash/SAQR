@@ -1,9 +1,13 @@
 import {useQuery} from '@tanstack/react-query';
 import {useMemo} from 'react';
 import {fetchAircraftEnrichment} from '@/services/adapters/aircraft-details.adapter';
-import {fetchLiveAircraftAround} from '@/services/adapters/aircraft.adapter';
+import {fetchLiveAircraftInViewport} from '@/services/adapters/aircraft.adapter';
 import {fetchCountryCameras, isCameraCountrySupported} from '@/services/adapters/cameras.adapter';
 import {fetchNasaEonetEvents, fetchUsgsEarthquakes} from '@/services/adapters/hazards.adapter';
+import {
+  fetchGbifBiodiversity,
+  fetchUnescoHeritageSites,
+} from '@/services/adapters/heritage.adapter';
 import {
   fetchMajorAirports,
   fetchMajorPorts,
@@ -11,12 +15,24 @@ import {
   fetchSubmarineCables,
 } from '@/services/adapters/infrastructure.adapter';
 import {fetchCountryNews} from '@/services/adapters/news.adapter';
+import {fetchOnThisDayEvents} from '@/services/adapters/onthisday.adapter';
+import {fetchAllWorldCities} from '@/services/adapters/prayer.adapter';
+import {fetchRainViewerFrames} from '@/services/adapters/radar.adapter';
 import {fetchStationsByCountry} from '@/services/adapters/radio-browser.adapter';
 import {fetchAllCountries} from '@/services/adapters/rest-countries.adapter';
-import {fetchIssLiveAndTrack} from '@/services/adapters/satellite.adapter';
+import {
+  fetchActiveSatellitesCatalog,
+  fetchIssLiveAndTrack,
+} from '@/services/adapters/satellite.adapter';
+import {
+  fetchExchangeRatesForCurrency,
+  fetchPublicHolidays,
+} from '@/services/adapters/travel.adapter';
 import {fetchDigitrafficVessels} from '@/services/adapters/vessels.service';
 import {fetchCountryWeatherAndAqi} from '@/services/adapters/weather.adapter';
 import {fetchCountryWikidataProfile} from '@/services/adapters/wikidata.adapter';
+import {fetchGlobalWindAndDustGrid} from '@/services/adapters/wind.adapter';
+import type {CompareIndicatorId} from '@/services/adapters/world-bank.adapter';
 import {fetchCountryIndicators, fetchCountrySeries} from '@/services/adapters/world-bank.adapter';
 import type {CountryProfile, LiveAircraft} from '@/types/atlas';
 import type {LanguageMode} from '@/types/preferences';
@@ -139,25 +155,39 @@ export function useCountryWikidataQuery(
 
 export function useLiveAircraftQuery(
   enabled: boolean,
-  center: {lat: number; lon: number},
+  viewport: {
+    lat: number;
+    lon: number;
+    zoom?: number;
+    bbox?: [number, number, number, number];
+  },
   refreshNonce: number,
 ) {
-  const latBucket = Math.round(center.lat * 2) / 2;
-  const lonBucket = Math.round(center.lon * 2) / 2;
+  const latBucket = Math.round(viewport.lat * 1.2) / 1.2;
+  const lonBucket = Math.round(viewport.lon * 1.2) / 1.2;
+  const zoomBucket = Math.round((viewport.zoom ?? 5) * 2) / 2;
+  const bbox: [number, number, number, number] = viewport.bbox ?? [
+    viewport.lat - 6,
+    viewport.lon - 8,
+    viewport.lat + 6,
+    viewport.lon + 8,
+  ];
 
   return useQuery({
-    queryKey: ['atlas', 'aircraft', latBucket, lonBucket, refreshNonce],
+    queryKey: ['atlas', 'aircraft', latBucket, lonBucket, zoomBucket, refreshNonce],
     queryFn: ({signal}) =>
-      fetchLiveAircraftAround(
-        center.lat,
-        center.lon,
-        250,
+      fetchLiveAircraftInViewport(
+        viewport.lat,
+        viewport.lon,
+        bbox,
+        viewport.zoom ?? 5,
         signal,
         refreshNonce > 0 ? refreshNonce : undefined,
       ),
     enabled,
     staleTime: 10 * 1000,
     refetchInterval: enabled ? 18 * 1000 : false,
+    placeholderData: (prev) => prev,
     retry: 1,
   });
 }
@@ -263,7 +293,7 @@ export function useMajorPowerPlantsQuery(enabled: boolean) {
 
 export function useCompareSeriesQuery(
   iso2: string | null,
-  indicatorId: 'SP.POP.TOTL' | 'NY.GDP.MKTP.CD' | 'NY.GDP.PCAP.CD' | 'SP.DYN.LE00.IN',
+  indicatorId: CompareIndicatorId,
   enabled: boolean,
 ) {
   return useQuery({
@@ -271,6 +301,110 @@ export function useCompareSeriesQuery(
     queryFn: ({signal}) => fetchCountrySeries(iso2!, indicatorId, 25, signal),
     enabled: Boolean(enabled && iso2),
     staleTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useActiveSatellitesQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'active-satellites-tle'],
+    queryFn: ({signal}) => fetchActiveSatellitesCatalog(signal),
+    enabled,
+    staleTime: 30 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useRainViewerQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'rainviewer'],
+    queryFn: ({signal}) => fetchRainViewerFrames(signal),
+    enabled,
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: enabled ? 10 * 60 * 1000 : false,
+    retry: 1,
+  });
+}
+
+export function useUnescoHeritageQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'unesco-heritage'],
+    queryFn: ({signal}) => fetchUnescoHeritageSites(signal),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useGbifBiodiversityQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'gbif-biodiversity'],
+    queryFn: ({signal}) => fetchGbifBiodiversity(signal),
+    enabled,
+    staleTime: 30 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function usePublicHolidaysQuery(iso2: string | null) {
+  const year = new Date().getFullYear();
+  return useQuery({
+    queryKey: ['atlas', 'holidays', iso2, year],
+    queryFn: ({signal}) => fetchPublicHolidays(iso2!, year, signal),
+    enabled: Boolean(iso2),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: 0,
+  });
+}
+
+export function useExchangeRatesQuery(currencyCode: string | null) {
+  return useQuery({
+    queryKey: ['atlas', 'fx', currencyCode?.toUpperCase()],
+    queryFn: ({signal}) => fetchExchangeRatesForCurrency(currencyCode!, signal),
+    enabled: Boolean(currencyCode && currencyCode.length === 3),
+    staleTime: 30 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useWorldCitiesQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'world-cities'],
+    queryFn: ({signal}) => fetchAllWorldCities(signal),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useGlobalWindDustQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'wind-dust-grid'],
+    queryFn: ({signal}) => fetchGlobalWindAndDustGrid(signal),
+    enabled,
+    staleTime: 10 * 60 * 1000,
+    refetchInterval: enabled ? 15 * 60 * 1000 : false,
+    retry: 1,
+  });
+}
+
+export function useOnThisDayQuery(country: CountryProfile | null, language: LanguageMode) {
+  const dayKey = new Date().toISOString().slice(0, 10);
+  return useQuery({
+    queryKey: ['atlas', 'onthisday', country?.cca2, language, dayKey],
+    queryFn: ({signal}) =>
+      fetchOnThisDayEvents(
+        country!.nameCommon,
+        country!.nameArabic,
+        country!.capital[0],
+        language,
+        signal,
+      ),
+    enabled: Boolean(country?.cca2),
+    staleTime: 6 * 60 * 60 * 1000,
     retry: 1,
   });
 }

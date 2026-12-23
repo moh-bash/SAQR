@@ -1,5 +1,8 @@
 export type AtlasLayerId =
   | 'boundaries'
+  | 'terminator'
+  | 'radar'
+  | 'wind'
   | 'aircraft'
   | 'ships'
   | 'radio'
@@ -11,11 +14,63 @@ export type AtlasLayerId =
   | 'satellites'
   | 'cables'
   | 'powerPlants'
+  | 'heritage'
+  | 'biodiversity'
+  | 'satelliteImagery'
   | 'labels';
 
-export type RegionFilter = 'all' | 'Africa' | 'Americas' | 'Asia' | 'Europe' | 'Oceania';
+export type GibsLayerMode = 'ndvi' | 'snow' | 'truecolor';
 
-export type InspectorPanelTab = 'info' | 'economy' | 'news' | 'radio' | 'cameras';
+export interface GibsFrame {
+  id: string;
+  mode: GibsLayerMode;
+  date: string;
+  labelEn: string;
+  labelAr: string;
+  tileUrl: string;
+  maxzoom: number;
+}
+
+export type RegionFilter = 'all' | 'Africa' | 'Americas' | 'Asia' | 'Europe' | 'Oceania';
+export type TimeWindowFilter = '1h' | '24h' | '7d' | '30d';
+export type MapProjectionMode = 'mercator' | 'globe';
+
+export interface LayerPreset {
+  id: string;
+  name: string;
+  layers: Partial<Record<AtlasLayerId, boolean>>;
+}
+
+export interface WindGridPoint {
+  id: string;
+  lat: number;
+  lon: number;
+  temperatureC: number | null;
+  windSpeedKmh: number;
+  windDirDeg: number;
+  pm25: number | null;
+  dust: number | null;
+  aqi: number | null;
+}
+
+export interface OnThisDayEvent {
+  year: number;
+  text: string;
+  title: string | null;
+  url: string | null;
+  thumbnail: string | null;
+  matchedCountry: boolean;
+}
+
+export type InspectorPanelTab =
+  | 'info'
+  | 'prayer'
+  | 'onthisday'
+  | 'travel'
+  | 'economy'
+  | 'news'
+  | 'radio'
+  | 'cameras';
 
 export type ActiveSidePanel = 'none' | 'layers' | 'filters' | 'settings' | 'sources';
 
@@ -67,6 +122,11 @@ export interface CountryWikidataProfile {
   wikipediaUrl: string | null;
 }
 
+export interface WorldBankHistoryPoint {
+  year: string;
+  value: number;
+}
+
 export interface WorldBankMetric {
   id: string;
   labelKey:
@@ -82,6 +142,7 @@ export interface WorldBankMetric {
   value: number | null;
   year: string | null;
   unit: 'usd' | 'percent' | 'years';
+  history?: WorldBankHistoryPoint[];
 }
 
 export interface RadioStation {
@@ -275,6 +336,7 @@ export interface PowerPlantFeature {
 export interface SatelliteState {
   id: number;
   name: string;
+  category: 'iss' | 'telescope' | 'starlink' | 'station' | 'other';
   lat: number;
   lon: number;
   altitudeKm: number;
@@ -282,7 +344,77 @@ export interface SatelliteState {
   visibility: string;
   footprintKm: number;
   timestamp: number;
+  tle1?: string;
+  tle2?: string;
   trackSegments: Array<Array<[number, number]>>;
+}
+
+export interface RainViewerFrame {
+  time: number;
+  path: string;
+  tileUrl: string;
+}
+
+export interface RainViewerData {
+  host: string;
+  generated: number;
+  frames: RainViewerFrame[];
+}
+
+export interface PublicHoliday {
+  date: string;
+  localName: string;
+  name: string;
+  global: boolean;
+  types: string[];
+}
+
+export interface ExchangeRatesResult {
+  base: string;
+  date: string;
+  provider: 'frankfurter' | 'open-er-api';
+  rates: Record<string, number>;
+}
+
+export interface HeritageSite {
+  id: string;
+  nameEn: string;
+  nameAr: string | null;
+  descriptionEn: string | null;
+  descriptionAr: string | null;
+  category: string;
+  dateInscribed: string | null;
+  danger: boolean;
+  isoCodes: string[];
+  imageUrl: string | null;
+  url: string;
+  lat: number;
+  lon: number;
+}
+
+export interface BiodiversitySighting {
+  id: string;
+  species: string;
+  vernacularName: string | null;
+  kingdom: string | null;
+  country: string | null;
+  eventDate: string | null;
+  lat: number;
+  lon: number;
+  url: string;
+}
+
+export interface CountryCity {
+  id: string;
+  nameEn: string;
+  nameAr: string | null;
+  region: string | null;
+  iso2: string;
+  adm0A3: string;
+  lat: number;
+  lon: number;
+  population: number;
+  isCapital: boolean;
 }
 
 export type StreamConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
@@ -300,6 +432,8 @@ export interface SelectedEntity {
     | 'port'
     | 'powerPlant'
     | 'cable'
-    | 'satellite';
+    | 'satellite'
+    | 'heritage'
+    | 'biodiversity';
   id: string;
 }

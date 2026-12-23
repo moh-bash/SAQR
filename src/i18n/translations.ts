@@ -276,7 +276,7 @@ export interface TranslationSchema {
 
 const en: TranslationSchema = {
   common: {
-    brandName: 'Global Pulse',
+    brandName: 'SAQR صقر',
     tagline: 'Open-Source Global Data Observatory',
     phaseLabel: 'Phase 01 · Foundation',
     architectureLabel: 'Frontend-only (zero backend)',
@@ -303,7 +303,7 @@ const en: TranslationSchema = {
     expandSidebar: 'Expand sidebar',
     openMenu: 'Open navigation menu',
     closeMenu: 'Close navigation menu',
-    mobileNavTitle: 'Global Pulse Navigation',
+    mobileNavTitle: 'SAQR صقر Navigation',
     mobileNavDescription: 'Navigate between observatory modules and settings.',
     items: {
       overview: 'Overview',
@@ -342,7 +342,7 @@ const en: TranslationSchema = {
     preferences: 'Preferences',
   },
   searchDialog: {
-    title: 'Search Global Pulse',
+    title: 'Search SAQR صقر',
     description: 'Jump to an observatory module or inspect registered public data sources.',
     placeholder: 'Filter modules or public data sources…',
     modulesHeading: 'Modules',
@@ -377,7 +377,7 @@ const en: TranslationSchema = {
     },
   },
   overview: {
-    title: 'Global Pulse Observatory',
+    title: 'SAQR صقر Observatory',
     description:
       'An open-source, frontend-only workspace prepared to unify independent public APIs and open datasets inside one geospatial interface. No external live providers are queried in Phase 01, and no synthetic statistics are shown.',
     inspectRegistry: 'Inspect registry',
@@ -639,7 +639,7 @@ const en: TranslationSchema = {
         'Clear attribution and non-commercial usage notices directly alongside map layers.',
       ],
       architectureNotes:
-        'Because Global Pulse has no backend proxy, aircraft tracking depends strictly on browser-allowed headers and provider-imposed anonymous rate limits.',
+        'Because SAQR صقر has no backend proxy, aircraft tracking depends strictly on browser-allowed headers and provider-imposed anonymous rate limits.',
     },
     surveillance: {
       title: 'Surveillance',
@@ -688,7 +688,7 @@ const en: TranslationSchema = {
 
 const ar: TranslationSchema = {
   common: {
-    brandName: 'Global Pulse',
+    brandName: 'SAQR صقر',
     tagline: 'مرصد عالمي مفتوح المصدر للبيانات',
     phaseLabel: 'المرحلة 01 · التأسيس',
     architectureLabel: 'واجهة أمامية فقط (بدون خادم خلفي)',
@@ -715,7 +715,7 @@ const ar: TranslationSchema = {
     expandSidebar: 'توسيع القائمة الجانبية',
     openMenu: 'فتح قائمة التنقل',
     closeMenu: 'إغلاق قائمة التنقل',
-    mobileNavTitle: 'التنقل في Global Pulse',
+    mobileNavTitle: 'التنقل في SAQR صقر',
     mobileNavDescription: 'التنقل بين وحدات المرصد وصفحة الإعدادات.',
     items: {
       overview: 'نظرة عامة',
@@ -754,7 +754,7 @@ const ar: TranslationSchema = {
     preferences: 'التفضيلات',
   },
   searchDialog: {
-    title: 'البحث في Global Pulse',
+    title: 'البحث في SAQR صقر',
     description: 'الانتقال السريع إلى إحدى وحدات المرصد أو تصفح مصادر البيانات المسجلة.',
     placeholder: 'صفِّ الوحدات أو مصادر البيانات العامة…',
     modulesHeading: 'الوحدات',
@@ -789,7 +789,7 @@ const ar: TranslationSchema = {
     },
   },
   overview: {
-    title: 'مرصد Global Pulse',
+    title: 'مرصد SAQR صقر',
     description:
       'مساحة عمل مفتوحة المصدر وتعمل كلياً على الواجهة الأمامية لدمج واجهات البرمجة العامة والبيانات المفتوحة في منصة جغرافية موحدة. لا يتم الاتصال بأي مزود خارجي في المرحلة 01 ولا تُعرض أي إحصاءات مصطنعة.',
     inspectRegistry: 'استعراض السجل',
@@ -1050,7 +1050,7 @@ const ar: TranslationSchema = {
         'إظهار الإسناد وشروط الاستخدام غير التجاري بوضوح بجانب طبقات الخريطة.',
       ],
       architectureNotes:
-        'بما أن Global Pulse لا يملك خادماً وسيطاً، يعتمد تتبع الطائرات كلياً على ما يسمح به المتصفح وحدود المزود.',
+        'بما أن SAQR صقر لا يملك خادماً وسيطاً، يعتمد تتبع الطائرات كلياً على ما يسمح به المتصفح وحدود المزود.',
     },
     surveillance: {
       title: 'كاميرات المراقبة',

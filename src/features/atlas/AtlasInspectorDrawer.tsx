@@ -4,28 +4,51 @@ import {
   ArrowUpRight,
   Camera,
   CarFront,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Crosshair,
+  Download,
   ExternalLink,
+  FileSpreadsheet,
+  FileText,
   Globe,
+  Globe2,
+  History,
+  Image as ImageIcon,
   Landmark,
+  Maximize2,
   Minus,
+  MoonStar,
   Navigation,
+  Newspaper,
   Pause,
-  Play,
   Plane,
+  PlaneTakeoff,
+  Play,
   Radio,
   Scale,
   Search,
+  Share2,
   Ship,
+  Star,
   TrendingUp,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
-import {useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {CameraStreamPlayer} from '@/features/atlas/CameraStreamPlayer';
+import {CountryAlertStrip} from '@/features/atlas/CountryInsightsWidgets';
+import {
+  CountryOnThisDayTab,
+  CountryPrayerTab,
+  CountryTravelTab,
+} from '@/features/atlas/CountryPrayerAndTravelTabs';
+import {EconomyTrendCard, MiniSparkline} from '@/features/atlas/EconomySparkline';
 import {
   CountryNewsTab,
   CountryWeatherCard,
@@ -42,21 +65,27 @@ import {
 import {CAMERA_SUPPORTED_COUNTRIES, isCameraCountrySupported} from '@/services/adapters/cameras.adapter';
 import {useI18n} from '@/hooks/useI18n';
 import {ATLAS_STRINGS} from '@/i18n/atlas-strings';
+import {computeCountryProximityAlerts} from '@/lib/geo/proximity-alerts';
 import {
   decodeAisNavStatus,
   decodeAisShipType,
   getCountryFromMmsi,
 } from '@/lib/maritime/ais-helpers';
 import {cn} from '@/lib/utils/cn';
+import {buildAtlasShareUrl, copyTextSafely} from '@/lib/utils/deep-link';
+import {exportCountryCsv, exportCountryPdf, exportCountryPng} from '@/lib/utils/export-country';
 import {formatCompactNumber, formatCoordinate, formatNumber} from '@/lib/utils/format';
 import {useAtlasStore} from '@/store/useAtlasStore';
+import {useFavoritesStore} from '@/store/useFavoritesStore';
 import {usePreferencesStore} from '@/store/usePreferencesStore';
 import type {
   AircraftEnrichment,
   CountryProfile,
+  EarthquakeEvent,
   InspectorPanelTab,
   LiveAircraft,
   LiveVessel,
+  NaturalDisasterEvent,
   WorldBankMetric,
 } from '@/types/atlas';
 
@@ -70,6 +99,9 @@ interface AtlasInspectorDrawerProps {
   selectedVessel?: LiveVessel | null;
   aircraftEnrichment?: AircraftEnrichment | null;
   aircraftEnrichmentLoading?: boolean;
+  earthquakes?: EarthquakeEvent[];
+  disasters?: NaturalDisasterEvent[];
+  mapView?: {lat: number; lon: number; zoom: number};
 }
 
 const ECONOMY_KEYS = new Set<WorldBankMetric['labelKey']>([
@@ -81,6 +113,28 @@ const ECONOMY_KEYS = new Set<WorldBankMetric['labelKey']>([
   'exportsPctGdp',
 ]);
 
+function formatCountryLocalClock(tzLabel: string | undefined, isRtl: boolean): string | null {
+  if (!tzLabel) return null;
+  let offsetMinutes: number | null = null;
+  const match = tzLabel.match(/UTC([+-])(\d{2}):?(\d{2})?/i);
+  if (match) {
+    const sign = match[1] === '-' ? -1 : 1;
+    const hh = Number(match[2]);
+    const mm = Number(match[3] ?? '0');
+    if (Number.isFinite(hh) && Number.isFinite(mm)) {
+      offsetMinutes = sign * (hh * 60 + mm);
+    }
+  } else if (/^UTC$/i.test(tzLabel.trim())) {
+    offsetMinutes = 0;
+  }
+  if (offsetMinutes === null) return null;
+  const shifted = new Date(Date.now() + offsetMinutes * 60_000);
+  const h24 = shifted.getUTCHours();
+  const m = shifted.getUTCMinutes().toString().padStart(2, '0');
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${m} ${h24 >= 12 ? (isRtl ? 'م' : 'PM') : isRtl ? 'ص' : 'AM'}`;
+}
+
 export function AtlasInspectorDrawer({
   countriesByCcn3,
   countriesByCca3,
@@ -91,12 +145,21 @@ export function AtlasInspectorDrawer({
   selectedVessel: propVessel,
   aircraftEnrichment = null,
   aircraftEnrichmentLoading = false,
+  earthquakes = [],
+  disasters = [],
+  mapView,
 }: AtlasInspectorDrawerProps) {
   const {language, isRtl} = useI18n();
   const s = ATLAS_STRINGS[language].inspector;
   const unitSystem = usePreferencesStore((state) => state.unitSystem);
+  const theme = usePreferencesStore((state) => state.theme);
+  const layers = useAtlasStore((state) => state.layers);
+  const projection = useAtlasStore((state) => state.projection);
+  const favoriteCountries = useFavoritesStore((state) => state.favoriteCountries);
+  const toggleFavoriteCountry = useFavoritesStore((state) => state.toggleFavoriteCountry);
 
   const selectedCcn3 = useAtlasStore((state) => state.selectedCountryCcn3);
+  const selectedCountryName = useAtlasStore((state) => state.selectedCountryName);
   const storeAircraft = useAtlasStore((state) => state.selectedAircraft);
   const storeVessel = useAtlasStore((state) => state.selectedVessel);
   const selectedEarthquake = useAtlasStore((state) => state.selectedEarthquake);
@@ -106,6 +169,8 @@ export function AtlasInspectorDrawer({
   const selectedPowerPlant = useAtlasStore((state) => state.selectedPowerPlant);
   const selectedCable = useAtlasStore((state) => state.selectedCable);
   const selectedSatellite = useAtlasStore((state) => state.selectedSatellite);
+  const selectedHeritage = useAtlasStore((state) => state.selectedHeritage);
+  const selectedBiodiversity = useAtlasStore((state) => state.selectedBiodiversity);
   const selectedCameraId = useAtlasStore((state) => state.selectedCameraId);
   const selectCameraId = useAtlasStore((state) => state.selectCameraId);
   const tab = useAtlasStore((state) => state.inspectorTab);
@@ -128,6 +193,36 @@ export function AtlasInspectorDrawer({
   const [cameraFilter, setCameraFilter] = useState('');
   const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportingPng, setExportingPng] = useState(false);
+  const tabsScrollRef = useRef<HTMLDivElement | null>(null);
+  const [tabScrollState, setTabScrollState] = useState({canPrev: false, canNext: false});
+
+  const allCountriesList = useMemo(() => Array.from(countriesByCca3.values()), [countriesByCca3]);
+
+  const updateTabScrollState = useCallback(() => {
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const scrolled = Math.abs(el.scrollLeft);
+    const canPrev = scrolled > 4;
+    const canNext = maxScroll > 4 && scrolled < maxScroll - 4;
+    setTabScrollState((prev) =>
+      prev.canPrev === canPrev && prev.canNext === canNext ? prev : {canPrev, canNext},
+    );
+  }, []);
+
+  const scrollTabs = useCallback(
+    (direction: 'prev' | 'next') => {
+      const el = tabsScrollRef.current;
+      if (!el) return;
+      const sign = isRtl ? -1 : 1;
+      const delta = direction === 'next' ? 160 * sign : -160 * sign;
+      el.scrollBy({left: delta, behavior: 'smooth'});
+    },
+    [isRtl],
+  );
 
   // Tick every second only while inspecting a live moving aircraft or vessel
   useEffect(() => {
@@ -137,7 +232,52 @@ export function AtlasInspectorDrawer({
     return () => globalThis.clearInterval(id);
   }, [selectedAircraft, selectedVessel]);
 
-  const country = selectedCcn3 ? (countriesByCcn3.get(selectedCcn3) ?? null) : null;
+  const country = useMemo(() => {
+    if (!selectedCcn3) return null;
+    const direct = countriesByCcn3.get(selectedCcn3) ?? countriesByCca3.get(selectedCcn3);
+    if (direct) return direct;
+    // Fallback lookup by polygon name (handles Kosovo, N. Cyprus, Somaliland, Antarctica, Russia aliases)
+    const nameKey = (selectedCountryName ?? '').trim().toLowerCase();
+    const aliasMap: Record<string, string> = {
+      '901': 'XK',
+      kosovo: 'XK',
+      russia: 'RU',
+      '643': 'RU',
+      'united states of america': 'US',
+      'dem. rep. congo': 'CD',
+      'central african rep.': 'CF',
+      's. sudan': 'SS',
+      'dominican rep.': 'DO',
+      'eq. guinea': 'GQ',
+      'bosnia and herz.': 'BA',
+      'falkland is.': 'FK',
+      'solomon is.': 'SB',
+      'w. sahara': 'EH',
+      'n. cyprus': 'CY',
+      somaliland: 'SO',
+      'czechia': 'CZ',
+      'eswatini': 'SZ',
+      'north macedonia': 'MK',
+      'côte d\'ivoire': 'CI',
+    };
+    const all = Array.from(countriesByCca3.values());
+    const mappedIso2 = aliasMap[selectedCcn3] ?? aliasMap[nameKey];
+    if (mappedIso2) {
+      const byIso2 = all.find((c) => c.cca2 === mappedIso2);
+      if (byIso2) return byIso2;
+    }
+    if (nameKey) {
+      return (
+        all.find(
+          (c) =>
+            c.nameCommon.toLowerCase() === nameKey ||
+            c.nameOfficial.toLowerCase() === nameKey ||
+            c.nameCommon.toLowerCase().includes(nameKey),
+        ) ?? null
+      );
+    }
+    return null;
+  }, [countriesByCca3, countriesByCcn3, selectedCcn3, selectedCountryName]);
 
   // Prefetch all open-source country datasets immediately on click for instant tabs
   const wikidataQuery = useCountryWikidataQuery(country, language);
@@ -190,7 +330,50 @@ export function AtlasInspectorDrawer({
       selectedPort ||
       selectedPowerPlant ||
       selectedCable ||
-      selectedSatellite,
+      selectedSatellite ||
+      selectedHeritage ||
+      selectedBiodiversity,
+  );
+
+  // Horizontal mouse-wheel scrolling + resize tracking for the single-row country tab strip
+  useEffect(() => {
+    const el = tabsScrollRef.current;
+    if (!el || !selectedCcn3) return;
+    const handleWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += isRtl ? -e.deltaY : e.deltaY;
+    };
+    el.addEventListener('wheel', handleWheel, {passive: false});
+    const raf = requestAnimationFrame(updateTabScrollState);
+    const ro = new ResizeObserver(updateTabScrollState);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [
+    selectedCcn3,
+    country,
+    language,
+    isRtl,
+    updateTabScrollState,
+    newsQuery.data?.length,
+    radioQuery.data?.length,
+    camerasQuery.data?.length,
+  ]);
+
+  const countryAlerts = useMemo(
+    () =>
+      computeCountryProximityAlerts({
+        country,
+        weather: weatherQuery.data,
+        earthquakes,
+        disasters,
+      }),
+    [country, weatherQuery.data, earthquakes, disasters],
   );
 
   if (!selectedCcn3 && !selectedAircraft && !selectedVessel && !hasOverlayEntity) {
@@ -265,12 +448,55 @@ export function AtlasInspectorDrawer({
   const photoUrl = aircraftEnrichment?.photoThumbnailUrl;
   const showPhoto = Boolean(photoUrl && photoUrl !== failedPhotoUrl);
 
+  const isPinnedCountry = country
+    ? favoriteCountries.some((c) => c.cca2 === country.cca2)
+    : false;
+
+  const handleCopyDeepLink = async () => {
+    if (!country) return;
+    const url = buildAtlasShareUrl({
+      countryIso2: country.cca2,
+      tab,
+      layers,
+      projection,
+      lat: mapView?.lat ?? country.latlng[0],
+      lon: mapView?.lon ?? country.latlng[1],
+      zoom: mapView?.zoom ?? 4.8,
+    });
+    const ok = await copyTextSafely(url);
+    if (ok) {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    }
+  };
+
+  const buildExportPayload = () => {
+    const resolvedTheme: 'dark' | 'light' =
+      theme === 'system'
+        ? document.documentElement.classList.contains('dark')
+          ? 'dark'
+          : 'light'
+        : theme;
+    return {
+      country: country!,
+      language,
+      capitalLabel: resolvedCapital,
+      population: resolvedPopulation,
+      areaKm2: resolvedArea,
+      weather: weatherQuery.data,
+      indicators: indicatorsQuery.data ?? [],
+      summaryText: wd?.wikipediaSummary ?? null,
+      localClock: country ? formatCountryLocalClock(country.timezones[0], isRtl) : null,
+      theme: resolvedTheme,
+    };
+  };
+
   return (
     <aside
       aria-label="Entity inspector"
-      className="pointer-events-auto flex max-h-[calc(100dvh-10rem)] w-[calc(100vw-1.5rem)] max-w-[390px] flex-col overflow-hidden rounded-lg border border-border bg-card/95 text-card-foreground shadow-xl backdrop-blur-md"
+      className="pointer-events-auto flex max-h-[calc(100dvh-9rem)] w-[calc(100vw-1.5rem)] max-w-[540px] flex-col overflow-hidden rounded-xl border border-border/90 bg-card/96 text-card-foreground shadow-2xl backdrop-blur-xl sm:w-[500px] lg:w-[540px]"
     >
-      {/* Overlay Point / Line Entities (Quake, Disaster, ISS, Airport, Port, Power Plant, Cable) */}
+      {/* Overlay Point / Line Entities (Quake, Disaster, Satellites, Heritage, Biodiversity, Infrastructure) */}
       {hasOverlayEntity && (
         <OverlayEntityInspector
           earthquake={selectedEarthquake}
@@ -280,6 +506,8 @@ export function AtlasInspectorDrawer({
           powerPlant={selectedPowerPlant}
           cable={selectedCable}
           satellite={selectedSatellite}
+          heritage={selectedHeritage}
+          biodiversity={selectedBiodiversity}
           language={language}
           onClose={clearSelection}
         />
@@ -315,7 +543,7 @@ export function AtlasInspectorDrawer({
             </button>
           </div>
 
-          <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
+          <div className="saqr-scroll flex-1 space-y-3.5 overflow-y-auto p-4">
             {/* Real aircraft photo thumbnail (if available via adsbdb) */}
             {showPhoto && photoUrl && (
               <div className="overflow-hidden rounded-md border border-border bg-muted/40">
@@ -568,7 +796,7 @@ export function AtlasInspectorDrawer({
             </button>
           </div>
 
-          <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
+          <div className="saqr-scroll flex-1 space-y-3.5 overflow-y-auto p-4">
             {/* Destination & ETA Highlight Card */}
             <section className="rounded-md border border-emerald-500/25 bg-emerald-500/5 p-3">
               <div className="flex items-start justify-between gap-2">
@@ -694,146 +922,462 @@ export function AtlasInspectorDrawer({
       )}
 
       {/* Country Inspector */}
-      {selectedCcn3 && (
-        <>
-          <div className="flex items-start justify-between gap-3 border-b border-border p-4">
-            <div className="flex min-w-0 items-center gap-3">
+      {selectedCcn3 && (() => {
+        const localClock = country ? formatCountryLocalClock(country.timezones[0], isRtl) : null;
+        const tabMeta: Array<{
+          id: InspectorPanelTab;
+          icon: React.ReactNode;
+          activeCls: string;
+          count?: number;
+        }> = [
+          {
+            id: 'info',
+            icon: <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-sky-600 dark:text-sky-400',
+          },
+          {
+            id: 'prayer',
+            icon: <MoonStar className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-emerald-600 dark:text-emerald-400',
+          },
+          {
+            id: 'onthisday',
+            icon: <History className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-indigo-600 dark:text-indigo-400',
+          },
+          {
+            id: 'travel',
+            icon: <PlaneTakeoff className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-amber-600 dark:text-amber-400',
+          },
+          {
+            id: 'economy',
+            icon: <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-teal-600 dark:text-teal-400',
+          },
+          {
+            id: 'news',
+            icon: <Newspaper className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-rose-600 dark:text-rose-400',
+            count: newsQuery.data && newsQuery.data.length > 0 ? newsQuery.data.length : undefined,
+          },
+          {
+            id: 'radio',
+            icon: <Radio className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-cyan-600 dark:text-cyan-400',
+            count: radioQuery.data && radioQuery.data.length > 0 ? radioQuery.data.length : undefined,
+          },
+          {
+            id: 'cameras',
+            icon: <Camera className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-purple-600 dark:text-purple-400',
+            count:
+              camerasQuery.data && camerasQuery.data.length > 0 ? camerasQuery.data.length : undefined,
+          },
+        ];
+
+        return (
+          <>
+            {/* Compact Single-Row Country Hero Header */}
+            <header className="relative shrink-0 overflow-hidden border-b border-border/80 px-3.5 py-2.5">
               {country?.flagPng && (
-                <img
-                  src={country.flagPng}
-                  alt={country.flagAlt}
-                  referrerPolicy="no-referrer"
-                  className="h-10 w-14 shrink-0 rounded-sm border border-border object-cover"
-                />
+                <>
+                  <img
+                    src={country.flagPng}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-[0.14] blur-2xl dark:opacity-[0.2]"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-card via-card/85 to-card/60"
+                  />
+                </>
               )}
-              <div className="min-w-0">
-                <h2 className="truncate font-display text-base font-semibold text-foreground">
-                  {country
-                    ? isRtl
-                      ? country.nameArabic
-                      : country.nameCommon
-                    : countriesLoading
-                      ? s.loadingCountry
-                      : selectedCcn3}
-                </h2>
-                {country && (
-                  <p className="truncate text-xs text-muted-foreground">
-                    {isRtl ? country.nameCommon : wd?.continentLocalized || country.region}
-                    {resolvedCapital !== '—' ? ` · ${resolvedCapital}` : ''}
-                  </p>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={clearSelection}
-              aria-label="Close"
-              className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
 
-          {country && (
-            <>
-              <div
-                role="tablist"
-                className="flex items-center gap-0.5 overflow-x-auto border-b border-border bg-muted/40 p-1"
-              >
-                {(['info', 'economy', 'news', 'radio', 'cameras'] as InspectorPanelTab[]).map((tKey) => (
-                  <button
-                    key={tKey}
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === tKey}
-                    onClick={() => setTab(tKey)}
-                    className={cn(
-                      'flex-1 rounded px-1.5 py-1.5 text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap',
-                      tab === tKey
-                        ? 'bg-card text-foreground'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {s.tabs[tKey]}
-                    {tKey === 'news' && newsQuery.data && newsQuery.data.length > 0
-                      ? ` (${newsQuery.data.length})`
-                      : ''}
-                    {tKey === 'radio' && radioQuery.data ? ` (${radioQuery.data.length})` : ''}
-                    {tKey === 'cameras' && camerasQuery.data && camerasQuery.data.length > 0
-                      ? ` (${camerasQuery.data.length})`
-                      : ''}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4">
-                {/* Tab 1: Complete Country Profile */}
-                {tab === 'info' && (
-                  <div className="space-y-4">
-                    {/* Quick Action Bar */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 flex-1 text-xs"
-                        onClick={() => requestFlyTo(country.latlng[1], country.latlng[0], 4.6)}
-                      >
-                        <Crosshair className="h-3.5 w-3.5" />
-                        {s.flyTo}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs"
-                        onClick={() => openCompare(country.cca2)}
-                      >
-                        <Scale className="h-3.5 w-3.5 text-primary" />
-                        {isRtl ? 'مقارنة' : 'Compare'}
-                      </Button>
-                      {country.googleMapsUrl && (
-                        <Button asChild variant="ghost" size="sm" className="h-8 text-xs">
-                          <a href={country.googleMapsUrl} target="_blank" rel="noreferrer">
-                            <ExternalLink className="h-3.5 w-3.5 rtl:-scale-x-100" />
-                            {s.openInMaps}
-                          </a>
-                        </Button>
-                      )}
-                    </div>
-
-                    {/* Live Weather & Air Quality (Open-Meteo) */}
-                    <CountryWeatherCard
-                      weather={weatherQuery.data}
-                      loading={weatherQuery.isLoading}
-                      language={language}
+              <div className="relative flex items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {country?.flagPng ? (
+                    <img
+                      src={country.flagPng}
+                      alt={country.flagAlt}
+                      referrerPolicy="no-referrer"
+                      className="h-9 w-[54px] shrink-0 rounded-[5px] border border-black/10 object-cover shadow-sm dark:border-white/15"
                     />
-
-                    {/* Key Metrics Grid */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <StatTile
-                        label={s.population}
-                        value={resolvedPopulation ? formatCompactNumber(resolvedPopulation) : '—'}
-                      />
-                      <StatTile label={s.area} value={resolvedArea ? formatArea(resolvedArea) : '—'} />
-                      <StatTile
-                        label={s.indicatorLabels.gdp}
-                        value={gdpMetric?.value ? `$${formatCompactNumber(gdpMetric.value)}` : '—'}
-                      />
-                      <StatTile
-                        label={s.drivingSide}
-                        value={wd?.drivingSide ?? (wikidataQuery.isLoading ? '…' : '—')}
-                      />
+                  ) : (
+                    <div className="flex h-9 w-[54px] shrink-0 items-center justify-center rounded-[5px] border border-border bg-muted text-muted-foreground">
+                      <Globe2 className="h-4 w-4" />
                     </div>
+                  )}
+                  <div className="min-w-0">
+                    <h2
+                      title={country ? `${country.cca2} / ${country.cca3}` : undefined}
+                      className="truncate font-display text-[15px] leading-snug font-bold tracking-tight text-foreground"
+                    >
+                      {country
+                        ? isRtl
+                          ? country.nameArabic
+                          : country.nameCommon
+                        : countriesLoading
+                          ? s.loadingCountry
+                          : selectedCcn3}
+                    </h2>
+                    {country && (
+                      <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[11.5px] leading-tight text-muted-foreground">
+                        {resolvedCapital !== '—' && (
+                          <bdi className="truncate font-medium text-foreground/85">
+                            {resolvedCapital}
+                          </bdi>
+                        )}
+                        {resolvedCapital !== '—' && (
+                          <span aria-hidden="true" className="opacity-50">
+                            ·
+                          </span>
+                        )}
+                        <bdi className="truncate">
+                          {isRtl ? country.nameCommon : wd?.continentLocalized || country.region}
+                        </bdi>
+                        {localClock && (
+                          <>
+                            <span aria-hidden="true" className="opacity-50">
+                              ·
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10.5px] text-foreground/80 tabular-nums"
+                            >
+                              <Clock className="h-2.5 w-2.5 text-primary" aria-hidden="true" />
+                              {localClock}
+                            </span>
+                          </>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                </div>
 
-                    {/* Leadership & Governance Highlight */}
-                    <section className="space-y-2 rounded-md border border-border bg-background/45 p-3">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <UserCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                        <span>{s.leadershipSectionTitle}</span>
+                {/* Compact Icon-Only Header Actions + Close */}
+                <div className="relative flex shrink-0 items-center gap-0.5">
+                  {country && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => toggleFavoriteCountry(country)}
+                        title={
+                          isPinnedCountry
+                            ? isRtl
+                              ? 'إزالة من المفضلة'
+                              : 'Remove from saved'
+                            : isRtl
+                              ? 'حفظ في المفضلة'
+                              : 'Save to favorites'
+                        }
+                        aria-label={isPinnedCountry ? 'Remove favorite' : 'Add favorite'}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-amber-500/12 hover:text-amber-500 cursor-pointer"
+                      >
+                        <Star
+                          className={cn(
+                            'h-3.5 w-3.5',
+                            isPinnedCountry && 'fill-amber-400 text-amber-500',
+                          )}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => requestFlyTo(country.latlng[1], country.latlng[0], 4.6)}
+                        title={s.flyTo}
+                        aria-label={s.flyTo}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/12 cursor-pointer"
+                      >
+                        <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openCompare(country.cca2)}
+                        title={isRtl ? 'مقارنة الدول' : 'Compare countries'}
+                        aria-label={isRtl ? 'مقارنة الدول' : 'Compare countries'}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+                      >
+                        <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCopyDeepLink}
+                        title={
+                          copiedLink
+                            ? isRtl
+                              ? 'تم نسخ الرابط!'
+                              : 'Link copied!'
+                            : isRtl
+                              ? 'مشاركة رابط مباشر'
+                              : 'Copy deep link'
+                        }
+                        aria-label={isRtl ? 'مشاركة رابط مباشر' : 'Copy deep link'}
+                        className={cn(
+                          'flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors cursor-pointer',
+                          copiedLink
+                            ? 'bg-emerald-500/15 text-emerald-500'
+                            : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                        )}
+                      >
+                        {copiedLink ? (
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setExportMenuOpen((p) => !p)}
+                          title={isRtl ? 'تصدير ملخص الدولة' : 'Export country summary'}
+                          aria-label={isRtl ? 'تصدير' : 'Export'}
+                          aria-expanded={exportMenuOpen}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        {exportMenuOpen && (
+                          <div className="absolute end-0 top-8 z-50 w-44 overflow-hidden rounded-lg border border-border bg-popover p-1 shadow-xl">
+                            <button
+                              type="button"
+                              disabled={exportingPng}
+                              onClick={async () => {
+                                setExportingPng(true);
+                                try {
+                                  await exportCountryPng(buildExportPayload());
+                                } finally {
+                                  setExportingPng(false);
+                                  setExportMenuOpen(false);
+                                }
+                              }}
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-foreground transition-colors hover:bg-accent cursor-pointer disabled:opacity-60"
+                            >
+                              <ImageIcon className="h-3.5 w-3.5 text-sky-500" aria-hidden="true" />
+                              <span>{isRtl ? 'حفظ كصورة PNG' : 'Save as PNG Card'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                exportCountryPdf(buildExportPayload());
+                                setExportMenuOpen(false);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-foreground transition-colors hover:bg-accent cursor-pointer"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-rose-500" aria-hidden="true" />
+                              <span>{isRtl ? 'طباعة / حفظ PDF' : 'Print / Save PDF'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                exportCountryCsv(buildExportPayload());
+                                setExportMenuOpen(false);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-foreground transition-colors hover:bg-accent cursor-pointer"
+                            >
+                              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                              <span>{isRtl ? 'تنزيل بيانات CSV' : 'Download CSV'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {country.googleMapsUrl && (
+                        <a
+                          href={country.googleMapsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={s.openInMaps}
+                          aria-label={s.openInMaps}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
+                        </a>
+                      )}
+                      <span aria-hidden="true" className="mx-1 h-4 w-px bg-border/85" />
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={clearSelection}
+                    title={isRtl ? 'إغلاق' : 'Close'}
+                    aria-label="Close"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            {country && (
+              <>
+                {/* Sleek Single-Row Scrollable Underline Section Tabs */}
+                <nav
+                  aria-label={isRtl ? 'أقسام معلومات الدولة' : 'Country sections'}
+                  className="relative flex shrink-0 items-center border-b border-border/80 bg-card/65"
+                >
+                  {tabScrollState.canPrev && (
+                    <button
+                      type="button"
+                      onClick={() => scrollTabs('prev')}
+                      aria-label={isRtl ? 'الأقسام السابقة' : 'Previous sections'}
+                      className="absolute inset-y-0 start-0 z-10 flex w-7 items-center justify-start bg-gradient-to-r rtl:bg-gradient-to-l from-card via-card/90 to-transparent ps-1 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                    >
+                      {isRtl ? (
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  )}
+
+                  <div
+                    ref={tabsScrollRef}
+                    role="tablist"
+                    onScroll={updateTabScrollState}
+                    className="no-scrollbar flex flex-1 items-center gap-0.5 overflow-x-auto px-2"
+                  >
+                    {tabMeta.map((item) => {
+                      const isActive = tab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={(e) => {
+                            setTab(item.id);
+                            e.currentTarget.scrollIntoView({
+                              inline: 'nearest',
+                              block: 'nearest',
+                              behavior: 'smooth',
+                            });
+                          }}
+                          className={cn(
+                            'group relative inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                            isActive
+                              ? 'border-primary text-foreground'
+                              : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'shrink-0 transition-colors',
+                              isActive
+                                ? item.activeCls
+                                : 'text-muted-foreground group-hover:text-foreground',
+                            )}
+                          >
+                            {item.icon}
+                          </span>
+                          <span>{s.tabs[item.id]}</span>
+                          {typeof item.count === 'number' && (
+                            <span
+                              dir="ltr"
+                              className={cn(
+                                'font-mono text-[10px] leading-none tabular-nums',
+                                isActive ? 'text-primary' : 'text-muted-foreground/85',
+                              )}
+                            >
+                              {item.count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {tabScrollState.canNext && (
+                    <button
+                      type="button"
+                      onClick={() => scrollTabs('next')}
+                      aria-label={isRtl ? 'المزيد من الأقسام' : 'More sections'}
+                      className="absolute inset-y-0 end-0 z-10 flex w-7 items-center justify-end bg-gradient-to-l rtl:bg-gradient-to-r from-card via-card/90 to-transparent pe-1 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                    >
+                      {isRtl ? (
+                        <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  )}
+                </nav>
+
+                <div className="saqr-scroll flex-1 overflow-y-auto px-5 py-4">
+                  {/* Tab 1: Complete Country Profile */}
+                  {tab === 'info' && (
+                    <div className="space-y-4">
+                      {/* Nearby Live Hazard / Dust / Weather Alerts */}
+                      {countryAlerts.length > 0 && (
+                        <CountryAlertStrip alerts={countryAlerts} language={language} />
+                      )}
+
+                      {/* Key Metrics 4-Column Responsive Strip */}
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <StatTile
+                          label={s.population}
+                          value={resolvedPopulation ? formatCompactNumber(resolvedPopulation) : '—'}
+                          icon={<Users className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" aria-hidden="true" />}
+                        />
+                        <StatTile
+                          label={s.area}
+                          value={resolvedArea ? formatArea(resolvedArea) : '—'}
+                          icon={<Maximize2 className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" aria-hidden="true" />}
+                        />
+                        <StatTile
+                          label={s.indicatorLabels.gdp}
+                          value={gdpMetric?.value ? `$${formatCompactNumber(gdpMetric.value)}` : '—'}
+                          icon={<TrendingUp className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" aria-hidden="true" />}
+                        />
+                        <StatTile
+                          label={s.drivingSide}
+                          value={wd?.drivingSide ?? (wikidataQuery.isLoading ? '…' : '—')}
+                          icon={<CarFront className="h-3.5 w-3.5 text-cyan-500 dark:text-cyan-400" aria-hidden="true" />}
+                        />
                       </div>
 
-                      {wikidataQuery.isLoading && (
-                        <p className="text-[11px] text-muted-foreground">{s.loadingDetails}</p>
+                      {/* Live Weather & Air Quality (Open-Meteo) */}
+                      <CountryWeatherCard
+                        weather={weatherQuery.data}
+                        loading={weatherQuery.isLoading}
+                        language={language}
+                      />
+
+                      {/* Wikipedia Summary */}
+                      {wd?.wikipediaSummary && (
+                        <section className="space-y-2 border-b border-border/70 pb-4">
+                          <p className="text-[13px] leading-6 text-foreground/90">
+                            {wd.wikipediaSummary}
+                          </p>
+                          {wd.wikipediaUrl && (
+                            <a
+                              href={wd.wikipediaUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                            >
+                              {s.wikipediaLink}
+                              <ArrowUpRight className="h-3.5 w-3.5 rtl:-scale-x-100" />
+                            </a>
+                          )}
+                        </section>
                       )}
+
+                      {/* Leadership & Governance Highlight */}
+                      <section className="space-y-2.5 border-b border-border/70 pb-4">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                          <UserCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+                          <span>{s.leadershipSectionTitle}</span>
+                        </div>
+
+                        {wikidataQuery.isLoading && (
+                          <div className="space-y-2">
+                            <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
+                            <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+                          </div>
+                        )}
 
                       <dl className="divide-y divide-border/70 text-xs">
                         <DetailRow
@@ -865,26 +1409,6 @@ export function AtlasInspectorDrawer({
                         {wd?.motto && <DetailRow label={s.motto} value={wd.motto} />}
                       </dl>
                     </section>
-
-                    {/* Wikipedia Summary */}
-                    {wd?.wikipediaSummary && (
-                      <section className="space-y-1.5 rounded-md border border-border bg-muted/30 p-3">
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                          {wd.wikipediaSummary}
-                        </p>
-                        {wd.wikipediaUrl && (
-                          <a
-                            href={wd.wikipediaUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-                          >
-                            {s.wikipediaLink}
-                            <ArrowUpRight className="h-3 w-3 rtl:-scale-x-100" />
-                          </a>
-                        )}
-                      </section>
-                    )}
 
                     {/* Detailed Open-Source Profile */}
                     <section className="space-y-2">
@@ -972,9 +1496,9 @@ export function AtlasInspectorDrawer({
                       </dl>
                     </section>
 
-                    {/* Neighboring Countries */}
-                    <section className="space-y-2 border-t border-border pt-3">
-                      <p className="text-xs font-medium text-muted-foreground">{s.borders}</p>
+                    {/* Neighboring Countries (with flags!) */}
+                    <section className="space-y-2.5 border-t border-border/70 pt-4">
+                      <p className="text-xs font-semibold text-foreground">{s.borders}</p>
                       {country.borders.length === 0 ? (
                         <p className="text-xs text-muted-foreground">{s.noBorders}</p>
                       ) : (
@@ -988,13 +1512,21 @@ export function AtlasInspectorDrawer({
                                 type="button"
                                 onClick={() => {
                                   if (neighbor.ccn3) {
-                                    selectCountry(neighbor.ccn3, 'info');
+                                    selectCountry(neighbor.ccn3, 'info', neighbor.nameCommon);
                                     requestFlyTo(neighbor.latlng[1], neighbor.latlng[0], 4.2);
                                   }
                                 }}
-                                className="rounded border border-border bg-background/60 px-2 py-1 text-xs text-foreground transition-colors hover:border-primary hover:bg-accent cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-background/60 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-accent cursor-pointer"
                               >
-                                {isRtl ? neighbor.nameArabic : neighbor.nameCommon}
+                                {neighbor.flagPng && (
+                                  <img
+                                    src={neighbor.flagPng}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    className="h-3 w-4 shrink-0 rounded-[2px] border border-black/10 object-cover dark:border-white/10"
+                                  />
+                                )}
+                                <span>{isRtl ? neighbor.nameArabic : neighbor.nameCommon}</span>
                               </button>
                             );
                           })}
@@ -1002,39 +1534,43 @@ export function AtlasInspectorDrawer({
                       )}
                     </section>
 
-                    {/* Shortcuts to this country's radio stations & public cameras */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-xs"
+                    {/* Shortcuts to this country's live radio stations & public cameras */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
                         onClick={() => setTab('radio')}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-cyan-500/40 hover:bg-cyan-500/10 cursor-pointer"
                       >
-                        <Radio className="h-3.5 w-3.5 text-accent-cyan" />
-                        {s.tabs.radio}
-                        {radioQuery.data ? ` (${radioQuery.data.length})` : ''}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-xs"
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">{s.tabs.radio}</p>
+                          <p className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                            {radioQuery.data ? radioQuery.data.length : '—'}
+                          </p>
+                        </div>
+                        <Radio className="h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setTab('cameras')}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-purple-500/40 hover:bg-purple-500/10 cursor-pointer"
                       >
-                        <Camera className="h-3.5 w-3.5 text-purple-400" />
-                        {s.tabs.cameras}
-                        {camerasQuery.data && camerasQuery.data.length > 0
-                          ? ` (${camerasQuery.data.length})`
-                          : ''}
-                      </Button>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">{s.tabs.cameras}</p>
+                          <p className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                            {camerasQuery.data ? camerasQuery.data.length : '—'}
+                          </p>
+                        </div>
+                        <Camera className="h-4 w-4 shrink-0 text-purple-600 dark:text-purple-400" aria-hidden="true" />
+                      </button>
                     </div>
 
                     <p className="text-[11px] text-muted-foreground">{s.openDataSourceNote}</p>
                   </div>
                 )}
 
-                {/* Tab 2: Economy & Development Indicators */}
+                {/* Tab 2: Economy & Development Indicators with Inline 10-Year Sparklines */}
                 {tab === 'economy' && (
-                  <div className="space-y-4">
+                  <div className="space-y-5">
                     {indicatorsQuery.isLoading && (
                       <p className="py-6 text-center text-xs text-muted-foreground">
                         {s.indicatorsLoading}
@@ -1043,39 +1579,94 @@ export function AtlasInspectorDrawer({
 
                     {!indicatorsQuery.isLoading && (
                       <>
-                        <section className="space-y-2">
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                            <TrendingUp className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                            <span>{s.economySectionTitle}</span>
+                        {/* Featured 10-Year Trend Sparklines: GDP Growth & Inflation */}
+                        <section className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                              <TrendingUp className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+                              <span>
+                                {isRtl
+                                  ? 'اتجاهات النمو والتضخم (آخر 10 سنوات)'
+                                  : 'Growth & Inflation Trends (10-Year)'}
+                              </span>
+                            </span>
+                            <span className="text-[10.5px] text-muted-foreground">
+                              {isRtl ? 'مرّر لقراءة السنة' : 'Hover for year'}
+                            </span>
                           </div>
-                          <div className="grid grid-cols-2 gap-2">
-                            {economyMetrics.map((metric) => (
-                              <div
-                                key={metric.id}
-                                className="rounded-md border border-border bg-background/50 p-3"
-                              >
-                                <p className="text-[11px] text-muted-foreground">
-                                  {s.indicatorLabels[metric.labelKey]}
-                                </p>
-                                <p
-                                  dir="ltr"
-                                  className="mt-1 font-mono text-sm font-semibold text-foreground tabular-nums"
-                                >
-                                  {formatIndicator(metric.value, metric.unit)}
-                                </p>
-                                <p className="mt-0.5 font-mono text-[10px] text-muted-foreground/80">
-                                  {metric.year ?? '—'}
-                                </p>
-                              </div>
-                            ))}
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                            <EconomyTrendCard
+                              label={s.indicatorLabels.gdpGrowth}
+                              metric={economyMetrics.find((m) => m.labelKey === 'gdpGrowth')}
+                              isRtl={isRtl}
+                              color="#10b981"
+                            />
+                            <EconomyTrendCard
+                              label={s.indicatorLabels.inflation}
+                              metric={economyMetrics.find((m) => m.labelKey === 'inflation')}
+                              isRtl={isRtl}
+                              color="#f59e0b"
+                              invertTrendColor
+                            />
                           </div>
                         </section>
 
-                        <section className="space-y-2 border-t border-border pt-3">
+                        <section className="space-y-2.5 border-t border-border/70 pt-4">
+                          <p className="text-xs font-semibold text-foreground">
+                            {s.economySectionTitle}
+                          </p>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            {economyMetrics.map((metric) => {
+                              const invert =
+                                metric.labelKey === 'inflation' ||
+                                metric.labelKey === 'unemployment';
+                              const accent =
+                                metric.labelKey === 'gdp' || metric.labelKey === 'gdpPerCapita'
+                                  ? '#0ea5e9'
+                                  : invert
+                                    ? '#f59e0b'
+                                    : '#10b981';
+                              return (
+                                <div
+                                  key={metric.id}
+                                  className="flex flex-col justify-between gap-2 rounded-xl border border-border/80 bg-background/50 p-3"
+                                >
+                                  <div>
+                                    <p className="text-[11px] text-muted-foreground">
+                                      {s.indicatorLabels[metric.labelKey]}
+                                    </p>
+                                    <div className="mt-1 flex items-baseline justify-between gap-2">
+                                      <p
+                                        dir="ltr"
+                                        className="font-mono text-sm font-bold text-foreground tabular-nums"
+                                      >
+                                        {formatIndicator(metric.value, metric.unit)}
+                                      </p>
+                                      <p className="font-mono text-[10px] text-muted-foreground/80">
+                                        {metric.year ?? '—'}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  {metric.history && metric.history.length >= 2 && (
+                                    <MiniSparkline
+                                      data={metric.history}
+                                      unit={metric.unit}
+                                      color={accent}
+                                      height={28}
+                                      invertTrendColor={invert}
+                                    />
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </section>
+
+                        <section className="space-y-2 border-t border-border/70 pt-4">
                           <p className="text-xs font-semibold text-foreground">
                             {s.socialSectionTitle}
                           </p>
-                          <dl className="divide-y divide-border text-xs">
+                          <dl className="divide-y divide-border/70 text-xs">
                             {socialMetrics.map((metric) => (
                               <div
                                 key={metric.id}
@@ -1089,6 +1680,16 @@ export function AtlasInspectorDrawer({
                                     {metric.year ?? '—'}
                                   </p>
                                 </div>
+                                {metric.history && metric.history.length >= 2 && (
+                                  <div className="w-24 shrink-0">
+                                    <MiniSparkline
+                                      data={metric.history}
+                                      unit={metric.unit}
+                                      color="#38bdf8"
+                                      height={24}
+                                    />
+                                  </div>
+                                )}
                                 <dd
                                   dir="ltr"
                                   className="shrink-0 font-mono text-sm font-semibold text-foreground tabular-nums"
@@ -1106,6 +1707,25 @@ export function AtlasInspectorDrawer({
                       {s.indicatorsSource}
                     </p>
                   </div>
+                )}
+
+                {/* Tab: Prayer Times per City/Region + Dual Timezone Calculator */}
+                {tab === 'prayer' && (
+                  <CountryPrayerTab
+                    country={country}
+                    allCountries={allCountriesList}
+                    language={language}
+                  />
+                )}
+
+                {/* Tab: On This Day (Wikipedia Historical Events) */}
+                {tab === 'onthisday' && (
+                  <CountryOnThisDayTab country={country} language={language} />
+                )}
+
+                {/* Tab: Travel, Public Holidays & Live Exchange Rates */}
+                {tab === 'travel' && (
+                  <CountryTravelTab country={country} language={language} />
                 )}
 
                 {/* Tab: Country Open-Source News (Wikinews) */}
@@ -1370,8 +1990,9 @@ export function AtlasInspectorDrawer({
               )}
             </div>
           )}
-        </>
-      )}
+          </>
+        );
+      })()}
     </aside>
   );
 }
@@ -1388,16 +2009,19 @@ function StatTile({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-md border border-border bg-background/50 p-2.5">
-      <p className="truncate text-[10px] text-muted-foreground">{label}</p>
-      <p className="mt-0.5 flex items-center gap-1 truncate font-mono text-sm font-semibold text-foreground tabular-nums">
+    <div className="rounded-xl border border-border/80 bg-muted/35 p-3">
+      <div className="flex items-center justify-between gap-1.5">
+        <p className="truncate text-[11px] font-medium text-muted-foreground">{label}</p>
         {icon}
-        <span className="truncate" dir="ltr">
-          {value}
-        </span>
+      </div>
+      <p
+        dir="ltr"
+        className="mt-1.5 truncate font-mono text-[15px] font-bold tracking-tight text-foreground tabular-nums text-start rtl:text-end"
+      >
+        {value}
       </p>
       {subValue && (
-        <p dir="ltr" className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground/85">
+        <p dir="ltr" className="mt-0.5 truncate font-mono text-[10.5px] text-muted-foreground/90 text-start rtl:text-end">
           {subValue}
         </p>
       )}
@@ -1419,13 +2043,13 @@ function DetailRow({
   accent?: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0">
-      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+    <div className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+      <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
       <dd
         dir={dirLtr ? 'ltr' : undefined}
         className={cn(
-          'text-end text-foreground break-words',
-          mono && 'font-mono text-[11px] tabular-nums',
+          'text-end text-xs font-medium text-foreground break-words',
+          mono && 'font-mono text-[11.5px] font-normal tabular-nums',
           accent && 'text-accent-cyan',
         )}
       >

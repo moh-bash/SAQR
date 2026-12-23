@@ -1,50 +1,49 @@
-# Data Sources Registry — Global Pulse
+# Data Sources Registry — SAQR صقر
 
-This document serves as the central record for all external APIs, basemaps, and open datasets planned for **Global Pulse**.
+This document records the public APIs, basemaps, and open datasets integrated into **SAQR صقر**.
 
-> **Phase 01 Notice:** All providers listed below are cataloged as metadata only. No live API polling is enabled in this phase, and no external provider availability is guaranteed without direct browser verification.
+## Core Transparency Principles
 
-## Critical Distinctions
+SAQR صقر runs **100% client-side in the browser** with zero backend server, zero proxy, and zero embedded secrets:
 
-Global Pulse explicitly separates three concepts that are frequently conflated:
+- **Open-Source Software** (e.g., MIT, BSD, Apache-2.0) is distinct from **Open Data** (e.g., CC0, CC BY 4.0, ODbL 1.0) and **Free API Access** (public endpoints subject to fair-use rate limits and CORS rules).
+- Every external JSON payload is validated at runtime with **Zod** schemas inside isolated adapters under `src/services/adapters/`.
+- Offline-safe fallbacks (`localStorage` caches + procedural graticule style + bundled `world-atlas` topology) preserve core usability when external services are slow or unreachable.
 
-1. **Open-Source Software** — Code published under an OSI-approved license (e.g., MIT, BSD, Apache-2.0, MPL-2.0) that can be inspected, modified, and redistributed. Open-source code does not automatically make bundled datasets free to redistribute.
-2. **Open Data** — Datasets published under open-data licenses (e.g., CC0/Public Domain, CC BY 4.0, ODbL 1.0) allowing reuse and sharing, typically subject to attribution and/or share-alike terms.
-3. **Free API Access** — Hosted endpoints offered at zero cost for querying data. Free API tiers frequently carry strict rate limits, non-commercial restrictions, authentication requirements, or CORS blocks that prevent direct browser-only use.
+## Active Integrated Providers
 
-## Browser-Only Constraints
+| ID | Name | Provider | Category | License / Terms | Auth | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `carto-basemaps` | CARTO Basemaps | CARTO / OpenStreetMap | `basemap` | CC BY 3.0 / ODbL | None | Vector/raster styles with procedural graticule fallback |
+| `world-atlas` | World Atlas Countries (110m) | Natural Earth / TopoJSON | `geography` | Public Domain | None | Bundled locally; antimeridian polygons cleanly split |
+| `rest-countries` | REST Countries | REST Countries OSS | `geography` | MPL-2.0 / Open Data | None | Cached in `localStorage` for offline use |
+| `natural-earth-cities` | Natural Earth Populated Places | Natural Earth | `geography` | Public Domain | None | Multi-city prayer times & unified search; cached locally |
+| `world-bank-indicators` | World Bank Indicators | World Bank Group | `economy` | CC BY 4.0 | None | GDP, population & socioeconomic charts |
+| `airplanes-live` | Live ADS-B Aviation | airplanes.live / ADSBDB | `aviation` | Community Open Feed | None | Multi-point viewport coverage & route enrichment |
+| `digitraffic-ais` | Digitraffic Maritime AIS | Fintraffic (Finland) | `maritime` | CC BY 4.0 | None | Live Baltic AIS vessels with rich vessel metadata |
+| `rainviewer` | RainViewer Weather Radar | RainViewer | `weather` | Free Public API | None | Animated global precipitation radar tiles |
+| `open-meteo` | Open-Meteo Forecast & Air Quality | Open-Meteo | `weather` | CC BY 4.0 | None | Country weather + global wind/dust/PM2.5/AQI grid |
+| `usgs-earthquakes` | USGS Earthquakes GeoJSON | U.S. Geological Survey | `hazards` | Public Domain | None | Live earthquakes filtered by time window |
+| `nasa-eonet` | NASA EONET Natural Events | NASA EOSDIS | `hazards` | Public Domain | None | Active wildfires, storms, volcanoes & ice events |
+| `tle-api` | Active Satellite TLEs | tle.ivanstanojevic.me / Celestrak | `space` | Public Open Data | None | Propagated locally via `satellite.js` |
+| `radio-browser` | Radio Browser | Radio Browser Community | `media` | Public Domain / Community | None | Country-scoped live internet radio streams |
+| `public-cameras` | Public Traffic/Weather Cams | TfL / Digitraffic / SG LTA | `cameras` | Open Data Licences | None | Country-scoped public open feeds |
+| `unesco-heritage` | UNESCO World Heritage Sites | UNESCO / Wikidata | `heritage` | CC BY-SA / CC0 | None | Interactive global heritage markers |
+| `gbif-biodiversity` | GBIF Occurrence API | GBIF | `biodiversity` | CC0 / CC BY 4.0 | None | Live biodiversity sightings |
+| `nager-date` | Nager.Date Public Holidays | Nager.Date OSS | `travel` | MIT / Open Data | None | Upcoming official public holidays by country |
+| `frankfurter-fx` | Exchange Rates | Frankfurter / Open ER-API | `economy` | MIT / CC BY 4.0 | None | Live currency conversion rates |
+| `wikimedia-onthisday` | Wikipedia On This Day | Wikimedia REST API | `history` | CC BY-SA 4.0 | None | Bilingual historical events per day & country |
 
-Because Global Pulse has **no backend server and no proxy**, every external source must satisfy:
+## Local Zero-API Calculations
 
-- **CORS Compatibility:** Responses must include browser-compatible Cross-Origin Resource Sharing headers.
-- **No Embedded Secrets:** Providers requiring confidential API keys cannot be queried securely from a frontend-only app.
-- **Respectful Quotas:** Client-side caching (TanStack Query), bounded map viewports, and manual refresh controls must be used to avoid exhausting community services.
-- **Visible Attribution:** Required copyright and license notices remain displayed directly on map layers and module views.
-
-## Planned Source Registry
-
-| ID | Name | Provider | Category | License | Auth | Browser CORS | Planned Phase | Status |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `carto-basemaps` | CARTO Basemaps (GL Styles) | CARTO / OpenStreetMap Contributors | `basemap` | CC BY 3.0 / ODbL (OSM) | None | Supported | Phase 01 | Ready (unlinked) |
-| `natural-earth` | Natural Earth Vector | Natural Earth | `geography` | Public Domain | None | Needs evaluation | Phase 02 | Planned |
-| `rest-countries` | REST Countries | REST Countries Open Source Project | `geography` | MPL-2.0 (code); mixed data | None | Supported | Phase 02 | Planned |
-| `world-bank-indicators` | World Bank Open Data API | The World Bank Group | `indicators` | CC BY 4.0 | None | Supported | Phase 03 / 08 | Planned |
-| `ourairports` | OurAirports Open Dataset | OurAirports Community | `airports` | Public Domain | None | Supported | Phase 04 | Planned |
-| `opensky-network` | OpenSky Network REST API | OpenSky Network Association | `aviation` | OpenSky Non-Commercial Terms | Optional | Partial / unverified | Phase 05 | Planned |
-| `osm-overpass` | OpenStreetMap Overpass API | OpenStreetMap / Overpass Instances | `surveillance` | ODbL 1.0 | None | Supported | Phase 06 / 07 | Planned |
-| `open-energy-infra` | Global Infrastructure Datasets | WRI / Open Infrastructure Map | `infrastructure` | CC BY 4.0 / ODbL | None | Needs evaluation | Phase 07 | Planned |
-
-## Provider Notes & Limitations
-
-- **Public Tile Servers (`carto-basemaps`):** Public basemap hosting operates under fair-use policies and should not be assumed to offer unlimited production throughput. Global Pulse includes a self-contained procedural **Reference Graticule** fallback style in `src/lib/map/map-styles.ts`.
-- **Natural Earth (`natural-earth`):** Direct hotlinking to raw download servers is discouraged; Phase 02 should bundle simplified, attributed GeoJSON/TopoJSON assets or serve from a CORS-enabled static mirror.
-- **OurAirports (`ourairports`):** Full global CSV snapshots are large; Phase 04 should parse records incrementally or inside a Web Worker with local caching.
-- **OpenSky Network (`opensky-network`):** Anonymous REST access is heavily rate-limited and subject to non-commercial terms. Browser CORS behavior and current credit quotas must be verified before enabling polling.
-- **Overpass API (`osm-overpass`):** Queries must remain bounded to the active viewport and throttled carefully to respect public community servers. Only publicly tagged location metadata should be retrieved.
+- **Solar Terminator:** Real-time UTC day/night shadow computed mathematically in `src/lib/map/solar-terminator.ts`.
+- **Prayer Times:** Local astronomical calculation via `adhan` (`src/services/adapters/prayer.adapter.ts`).
+- **Qibla Bearing & Spatial Distances:** Exact great-circle calculations to Makkah (21.4225°N, 39.8262°E) and nearby aircraft counts via `@turf/bearing` and `@turf/distance` (`src/lib/geo/qibla.ts`).
+- **Satellite Propagation:** Local SGP4 orbit & ground-track calculation via `satellite.js`.
 
 ## Adding a New Data Source
 
-1. Add a metadata entry to `SOURCE_REGISTRY` in `src/services/sources/source-registry.ts`.
-2. Create an isolated adapter in `src/services/adapters/` extending `BaseHttpSourceAdapter` with a strict Zod schema.
-3. Document licensing, attribution obligations, CORS behavior, and rate limits in this file.
-4. Register the adapter at feature initialization and include unit tests covering valid, empty, rate-limited, invalid, and CORS/network-error states.
+1. Add provider metadata to `SOURCE_REGISTRY` in `src/services/sources/source-registry.ts`.
+2. Create an isolated adapter under `src/services/adapters/` with strict Zod validation.
+3. Add a unit test under `src/tests/` verifying schema parsing and error handling.
+4. Update this table with license, CORS, and fair-use notes.

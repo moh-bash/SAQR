@@ -13,11 +13,14 @@ import type {NavItem} from '@/types/navigation';
 import type {MapViewState} from '@/types/map';
 
 export const APP_CONFIG = {
-  name: 'Global Pulse',
+  name: 'SAQR صقر',
   tagline: 'Open-Source Global Data Observatory',
-  phase: 'Phase 01 · Foundation',
+  phase: 'v1.0 · Live Observatory',
   storageKeys: {
     preferences: 'global-pulse:preferences:v1',
+    countriesCache: 'saqr:countries:cache:v1',
+    citiesCache: 'saqr:cities:cache:v1',
+    layerPresets: 'saqr:layer-presets:v1',
   },
   defaultMapView: {
     longitude: 18,

@@ -129,10 +129,33 @@ function normalizeCountry(
   };
 }
 
+const COUNTRIES_CACHE_KEY = 'saqr:countries:cache:v1';
+
+function readCountriesCache(): CountryProfile[] | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(COUNTRIES_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) && parsed.length > 50 ? (parsed as CountryProfile[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCountriesCache(list: CountryProfile[]): void {
+  try {
+    if (typeof localStorage === 'undefined' || list.length < 50) return;
+    localStorage.setItem(COUNTRIES_CACHE_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 /**
  * Loads country metadata from the CORS-enabled open dataset mledoze/countries
  * and enriches live population from the World Bank Open Data API (SP.POP.TOTL).
- * Uses nullish Zod schemas so entries like Kosovo (independent: null) never fail parsing.
+ * Falls back cleanly to cached localStorage snapshot for offline/PWA resilience.
  */
 export async function fetchAllCountries(signal?: AbortSignal): Promise<CountryProfile[]> {
   const [countriesResult, populationResult] = await Promise.allSettled([
@@ -153,6 +176,8 @@ export async function fetchAllCountries(signal?: AbortSignal): Promise<CountryPr
   ]);
 
   if (countriesResult.status === 'rejected') {
+    const cached = readCountriesCache();
+    if (cached) return cached;
     throw countriesResult.reason;
   }
 
@@ -167,7 +192,10 @@ export async function fetchAllCountries(signal?: AbortSignal): Promise<CountryPr
     }
   }
 
-  return countriesResult.value
+  const normalized = countriesResult.value
     .map((raw) => normalizeCountry(raw, popByIso3, popByIso2))
     .sort((a, b) => a.nameCommon.localeCompare(b.nameCommon));
+
+  writeCountriesCache(normalized);
+  return normalized;
 }

@@ -21,6 +21,9 @@ export interface AtlasStrings {
     title: string;
     subtitle: string;
     boundaries: {label: string; desc: string};
+    terminator: {label: string; desc: string};
+    radar: {label: string; desc: string};
+    wind: {label: string; desc: string};
     radio: {label: string; desc: string};
     cameras: {label: string; desc: string};
     aircraft: {label: string; desc: string};
@@ -32,6 +35,9 @@ export interface AtlasStrings {
     powerPlants: {label: string; desc: string};
     airports: {label: string; desc: string};
     ports: {label: string; desc: string};
+    heritage: {label: string; desc: string};
+    biodiversity: {label: string; desc: string};
+    satelliteImagery: {label: string; desc: string};
     basemap: string;
     loading: string;
     activeCount: (n: number) => string;
@@ -55,6 +61,9 @@ export interface AtlasStrings {
   inspector: {
     tabs: {
       info: string;
+      prayer: string;
+      onthisday: string;
+      travel: string;
       economy: string;
       news: string;
       radio: string;
@@ -221,6 +230,18 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         label: 'Country Boundaries',
         desc: 'Interactive Natural Earth polygons (bundled, instant).',
       },
+      terminator: {
+        label: 'Day / Night Terminator',
+        desc: 'Real-time UTC solar shadow & twilight line (zero API).',
+      },
+      radar: {
+        label: 'Live Rain & Cloud Radar',
+        desc: 'Animated precipitation radar tiles (RainViewer).',
+      },
+      wind: {
+        label: 'Wind, Dust & Air Quality',
+        desc: 'Live wind vectors, PM2.5, dust & AQI grid (Open-Meteo).',
+      },
       radio: {
         label: 'Selected Country Radio Pins',
         desc: 'Shows geotagged stations on the map for the currently selected country.',
@@ -246,8 +267,8 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         desc: 'Active wildfires, storms, volcanoes & severe events.',
       },
       satellites: {
-        label: 'Satellite / ISS Orbit',
-        desc: 'Live International Space Station & orbital ground track.',
+        label: 'Active Satellites (ISS, Hubble, Starlink)',
+        desc: 'Real-time TLE propagation via satellite.js with orbital tracks.',
       },
       cables: {
         label: 'Submarine Internet Cables',
@@ -264,6 +285,18 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
       ports: {
         label: 'Major Seaports',
         desc: 'Global maritime ports and harbors (Natural Earth).',
+      },
+      heritage: {
+        label: 'UNESCO World Heritage Sites',
+        desc: '1,270+ cultural & natural landmarks with photos (AR/EN).',
+      },
+      biodiversity: {
+        label: 'Biodiversity Sightings (GBIF)',
+        desc: 'Recent geotagged wildlife & plant observations worldwide.',
+      },
+      satelliteImagery: {
+        label: 'Seasonal Satellite Imagery (NASA GIBS)',
+        desc: 'Monthly vegetation (NDVI), snow cover & MODIS true color archive.',
       },
       basemap: 'Basemap Style',
       loading: 'Loading…',
@@ -295,6 +328,9 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
     inspector: {
       tabs: {
         info: 'Overview',
+        prayer: 'Prayer',
+        onthisday: 'History',
+        travel: 'Travel',
         economy: 'Economy',
         news: 'News',
         radio: 'Radio',
@@ -462,6 +498,18 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         label: 'حدود الدول التفاعلية',
         desc: 'مضلعات Natural Earth مدمجة وسريعة الاستجابة.',
       },
+      terminator: {
+        label: 'موجة الليل والنهار',
+        desc: 'ظل الشمس المباشر حسب التوقيت العالمي UTC بدون أي API.',
+      },
+      radar: {
+        label: 'رادار الغيوم والأمطار الحي',
+        desc: 'صور رادار هطول متحركة عالمياً (RainViewer).',
+      },
+      wind: {
+        label: 'الرياح والغبار وجودة الهواء',
+        desc: 'اتجاه الرياح وتركيز الغبار ومؤشر الهواء الحي (Open-Meteo).',
+      },
       radio: {
         label: 'مواقع راديو الدولة المحددة',
         desc: 'يُظهر مواقع محطات الراديو الخاصة بالدولة المختارة فقط على الخريطة.',
@@ -487,8 +535,8 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         desc: 'الحرائق النشطة، العواصف، البراكين والظواهر الجوية الشديدة.',
       },
       satellites: {
-        label: 'محطة الفضاء الدولية (ISS)',
-        desc: 'الموقع المباشر مع المسار المداري الحي حول الأرض.',
+        label: 'الأقمار الصناعية النشطة (ISS / Hubble / Starlink)',
+        desc: 'حساب مداري حي محلياً عبر satellite.js مع المسار المداري.',
       },
       cables: {
         label: 'كابلات الإنترنت البحرية',
@@ -505,6 +553,18 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
       ports: {
         label: 'الموانئ البحرية الكبرى',
         desc: 'أبرز الموانئ العالمية (Natural Earth).',
+      },
+      heritage: {
+        label: 'مواقع التراث العالمي (UNESCO)',
+        desc: 'أكثر من 1,270 موقعاً تاريخياً وطبيعياً بالوصف والصور.',
+      },
+      biodiversity: {
+        label: 'التنوع البيولوجي (GBIF)',
+        desc: 'مشاهدات حية للحيوانات والنباتات الموثقة حول العالم.',
+      },
+      satelliteImagery: {
+        label: 'الأرشيف الفضائي الموسمي (NASA GIBS)',
+        desc: 'خرائط زمنية شهرية للغطاء النباتي والثلجي وصور القمر الحقيقية.',
       },
       basemap: 'نمط الخريطة الأساسية',
       loading: 'جارٍ التحميل…',
@@ -536,6 +596,9 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
     inspector: {
       tabs: {
         info: 'الدولة',
+        prayer: 'الصلاة',
+        onthisday: 'حدث اليوم',
+        travel: 'السفر',
         economy: 'الاقتصاد',
         news: 'الأخبار',
         radio: 'الراديو',

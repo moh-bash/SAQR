@@ -18,12 +18,17 @@ import {formatCoordinate, formatNumber} from '@/lib/utils/format';
 import {getWorldCountriesGeoJson} from '@/services/adapters/world-geography';
 import {useAtlasStore} from '@/store/useAtlasStore';
 import {usePreferencesStore} from '@/store/usePreferencesStore';
+import {buildMeasureLineSegments} from '@/lib/geo/measure';
+import {buildSolarTerminatorGeoJson} from '@/lib/map/solar-terminator';
 import type {CableGeoJson} from '@/services/adapters/infrastructure.adapter';
 import type {
   AircraftEnrichment,
   AirportFeature,
+  BiodiversitySighting,
   CountryProfile,
   EarthquakeEvent,
+  GibsFrame,
+  HeritageSite,
   LiveAircraft,
   LiveVessel,
   NaturalDisasterEvent,
@@ -31,7 +36,9 @@ import type {
   PowerPlantFeature,
   PublicCamera,
   RadioStation,
+  RainViewerFrame,
   SatelliteState,
+  WindGridPoint,
 } from '@/types/atlas';
 
 interface AtlasMapCanvasProps {
@@ -46,7 +53,12 @@ interface AtlasMapCanvasProps {
   ports: PortFeature[];
   cablesGeoJson: CableGeoJson | null;
   powerPlants: PowerPlantFeature[];
-  satellite: SatelliteState | null;
+  satellites: SatelliteState[];
+  heritageSites: HeritageSite[];
+  biodiversitySightings: BiodiversitySighting[];
+  windPoints: WindGridPoint[];
+  radarFrame: RainViewerFrame | null;
+  gibsFrame: GibsFrame | null;
   selectedAircraft: LiveAircraft | null;
   selectedVessel: LiveVessel | null;
   aircraftRoute: AircraftEnrichment | null;
@@ -111,6 +123,63 @@ const ISS_TRACK_LINE_LAYER = 'gp-iss-track-line';
 const ISS_POS_SOURCE_ID = 'gp-iss-pos';
 const ISS_POS_HALO_LAYER = 'gp-iss-pos-halo';
 const ISS_POS_DOT_LAYER = 'gp-iss-pos-dot';
+
+const TERMINATOR_POLY_SOURCE_ID = 'gp-terminator-poly';
+const TERMINATOR_FILL_LAYER = 'gp-terminator-fill';
+const TERMINATOR_LINE_SOURCE_ID = 'gp-terminator-line';
+const TERMINATOR_LINE_LAYER = 'gp-terminator-line';
+
+const RADAR_SOURCE_ID = 'gp-radar-tiles';
+const RADAR_RASTER_LAYER = 'gp-radar-raster';
+
+const GIBS_SOURCE_ID = 'gp-gibs-tiles';
+const GIBS_RASTER_LAYER = 'gp-gibs-raster';
+
+const MEASURE_LINE_SOURCE_ID = 'gp-measure-line';
+const MEASURE_LINE_LAYER = 'gp-measure-line-layer';
+const MEASURE_POINTS_SOURCE_ID = 'gp-measure-points';
+const MEASURE_POINTS_CIRCLE_LAYER = 'gp-measure-points-circle';
+const MEASURE_POINTS_LABEL_LAYER = 'gp-measure-points-label';
+
+const HERITAGE_SOURCE_ID = 'gp-heritage';
+const HERITAGE_CIRCLE_LAYER = 'gp-heritage-circle';
+
+const BIODIVERSITY_SOURCE_ID = 'gp-biodiversity';
+const BIODIVERSITY_CIRCLE_LAYER = 'gp-biodiversity-circle';
+
+const WIND_SOURCE_ID = 'gp-wind';
+const WIND_CIRCLE_LAYER = 'gp-wind-circle';
+const WIND_ARROW_LAYER = 'gp-wind-arrow';
+const WIND_ARROW_ICON_ID = 'gp-wind-arrow-icon';
+
+function createWindArrowImage(): ImageData {
+  const size = 28;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.translate(size / 2, size / 2);
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Shaft pointing North (0 deg)
+    ctx.beginPath();
+    ctx.moveTo(0, 9);
+    ctx.lineTo(0, -7);
+    ctx.stroke();
+    // Arrow head
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(4.5, -3.5);
+    ctx.lineTo(-4.5, -3.5);
+    ctx.closePath();
+    ctx.fill();
+  }
+  return ctx!.getImageData(0, 0, size, size);
+}
 
 function createPlaneImage(): ImageData {
   const size = 44;
@@ -430,7 +499,12 @@ export function AtlasMapCanvas({
   ports,
   cablesGeoJson,
   powerPlants,
-  satellite,
+  satellites,
+  heritageSites,
+  biodiversitySightings,
+  windPoints,
+  radarFrame,
+  gibsFrame,
   selectedAircraft,
   selectedVessel,
   aircraftRoute,
@@ -443,8 +517,11 @@ export function AtlasMapCanvas({
   const showCoordinates = usePreferencesStore((state) => state.showMapCoordinates);
 
   const layers = useAtlasStore((state) => state.layers);
+  const layerOpacity = useAtlasStore((state) => state.layerOpacity);
+  const projection = useAtlasStore((state) => state.projection);
   const regionFilter = useAtlasStore((state) => state.regionFilter);
   const selectedCountryCcn3 = useAtlasStore((state) => state.selectedCountryCcn3);
+  const selectedSatellite = useAtlasStore((state) => state.selectedSatellite);
   const flyToTarget = useAtlasStore((state) => state.flyToTarget);
   const fitBoundsTarget = useAtlasStore((state) => state.fitBoundsTarget);
   const selectCountry = useAtlasStore((state) => state.selectCountry);
@@ -458,8 +535,13 @@ export function AtlasMapCanvas({
   const selectPowerPlant = useAtlasStore((state) => state.selectPowerPlant);
   const selectCable = useAtlasStore((state) => state.selectCable);
   const selectSatellite = useAtlasStore((state) => state.selectSatellite);
+  const selectHeritage = useAtlasStore((state) => state.selectHeritage);
+  const selectBiodiversity = useAtlasStore((state) => state.selectBiodiversity);
   const setInspectorTab = useAtlasStore((state) => state.setInspectorTab);
   const playStation = useAtlasStore((state) => state.playStation);
+  const measureMode = useAtlasStore((state) => state.measureMode);
+  const measurePoints = useAtlasStore((state) => state.measurePoints);
+  const addMeasurePoint = useAtlasStore((state) => state.addMeasurePoint);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -481,6 +563,11 @@ export function AtlasMapCanvas({
   const selectedVesselRef = useRef<LiveVessel | null>(selectedVessel);
   const aircraftRouteRef = useRef<AircraftEnrichment | null>(aircraftRoute);
   const layersRef = useRef(layers);
+  const measureModeRef = useRef(measureMode);
+
+  useEffect(() => {
+    measureModeRef.current = measureMode;
+  }, [measureMode]);
 
   useEffect(() => {
     aircraftRef.current = aircraft;
@@ -612,32 +699,111 @@ export function AtlasMapCanvas({
     [powerPlants],
   );
 
-  const issTrackGeoJson = useMemo(
-    () => ({
+  const issTrackGeoJson = useMemo(() => {
+    const active = selectedSatellite
+      ? satellites.find((s) => s.id === selectedSatellite.id) ?? selectedSatellite
+      : satellites.find((s) => s.category === 'iss') ?? satellites[0] ?? null;
+    return {
       type: 'FeatureCollection' as const,
-      features: (satellite?.trackSegments ?? []).map((coords, i) => ({
+      features: (active?.trackSegments ?? []).map((coords, i) => ({
         type: 'Feature' as const,
         properties: {idx: i},
         geometry: {type: 'LineString' as const, coordinates: coords},
       })),
-    }),
-    [satellite],
-  );
+    };
+  }, [satellites, selectedSatellite]);
 
   const issPosGeoJson = useMemo(
     () => ({
       type: 'FeatureCollection' as const,
-      features: satellite
-        ? [
-            {
-              type: 'Feature' as const,
-              properties: {name: satellite.name, altitudeKm: Math.round(satellite.altitudeKm)},
-              geometry: {type: 'Point' as const, coordinates: [satellite.lon, satellite.lat]},
-            },
-          ]
-        : [],
+      features: satellites.map((sat) => ({
+        type: 'Feature' as const,
+        properties: {
+          id: sat.id,
+          name: sat.name,
+          category: sat.category,
+          altitudeKm: Math.round(sat.altitudeKm),
+        },
+        geometry: {type: 'Point' as const, coordinates: [sat.lon, sat.lat]},
+      })),
     }),
-    [satellite],
+    [satellites],
+  );
+
+  const heritageGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: heritageSites.map((h) => ({
+        type: 'Feature' as const,
+        properties: {
+          id: h.id,
+          name: isRtl && h.nameAr ? h.nameAr : h.nameEn,
+          danger: h.danger ? 1 : 0,
+        },
+        geometry: {type: 'Point' as const, coordinates: [h.lon, h.lat]},
+      })),
+    }),
+    [heritageSites, isRtl],
+  );
+
+  const biodiversityGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: biodiversitySightings.map((b) => ({
+        type: 'Feature' as const,
+        properties: {
+          id: b.id,
+          label: b.vernacularName ?? b.species,
+          kingdom: b.kingdom ?? '',
+        },
+        geometry: {type: 'Point' as const, coordinates: [b.lon, b.lat]},
+      })),
+    }),
+    [biodiversitySightings],
+  );
+
+  const windGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: windPoints.map((w) => {
+        const dustVal = w.dust ?? 0;
+        const aqiVal = w.aqi ?? 25;
+        const severity =
+          dustVal >= 120 || aqiVal >= 100
+            ? 'high'
+            : dustVal >= 45 || aqiVal >= 60
+              ? 'moderate'
+              : 'good';
+        return {
+          type: 'Feature' as const,
+          properties: {
+            id: w.id,
+            speedKmh: Math.round(w.windSpeedKmh),
+            dirDeg: Math.round(w.windDirDeg),
+            arrowRotate: (Math.round(w.windDirDeg) + 180) % 360,
+            tempC: w.temperatureC !== null ? Math.round(w.temperatureC) : null,
+            pm25: w.pm25 !== null ? Math.round(w.pm25) : null,
+            dust: w.dust !== null ? Math.round(w.dust) : null,
+            aqi: w.aqi !== null ? Math.round(w.aqi) : null,
+            severity,
+          },
+          geometry: {type: 'Point' as const, coordinates: [w.lon, w.lat]},
+        };
+      }),
+    }),
+    [windPoints],
+  );
+
+  const [terminatorTick, setTerminatorTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!layers.terminator) return;
+    const id = globalThis.setInterval(() => setTerminatorTick(Date.now()), 60_000);
+    return () => globalThis.clearInterval(id);
+  }, [layers.terminator]);
+
+  const terminatorGeoJson = useMemo(
+    () => buildSolarTerminatorGeoJson(new Date(terminatorTick)),
+    [terminatorTick],
   );
 
   const stationByIdRef = useRef(new Map<string, RadioStation>());
@@ -649,7 +815,9 @@ export function AtlasMapCanvas({
   const airportByIdRef = useRef(new Map<string, AirportFeature>());
   const portByIdRef = useRef(new Map<string, PortFeature>());
   const plantByIdRef = useRef(new Map<string, PowerPlantFeature>());
-  const satelliteRef = useRef<SatelliteState | null>(satellite);
+  const satByIdRef = useRef(new Map<number, SatelliteState>());
+  const heritageByIdRef = useRef(new Map<string, HeritageSite>());
+  const bioByIdRef = useRef(new Map<string, BiodiversitySighting>());
   const countryNamesRef = useRef(new Map<string, {en: string; ar: string}>());
 
   useEffect(() => {
@@ -707,8 +875,22 @@ export function AtlasMapCanvas({
   }, [powerPlants]);
 
   useEffect(() => {
-    satelliteRef.current = satellite;
-  }, [satellite]);
+    const map = new Map<number, SatelliteState>();
+    for (const sat of satellites) map.set(sat.id, sat);
+    satByIdRef.current = map;
+  }, [satellites]);
+
+  useEffect(() => {
+    const map = new Map<string, HeritageSite>();
+    for (const h of heritageSites) map.set(h.id, h);
+    heritageByIdRef.current = map;
+  }, [heritageSites]);
+
+  useEffect(() => {
+    const map = new Map<string, BiodiversitySighting>();
+    for (const b of biodiversitySightings) map.set(b.id, b);
+    bioByIdRef.current = map;
+  }, [biodiversitySightings]);
 
   useEffect(() => {
     const map = new Map<string, {en: string; ar: string}>();
@@ -768,6 +950,9 @@ export function AtlasMapCanvas({
     }
     if (!map.hasImage(SHIP_ICON_ID)) {
       map.addImage(SHIP_ICON_ID, createShipImage());
+    }
+    if (!map.hasImage(WIND_ARROW_ICON_ID)) {
+      map.addImage(WIND_ARROW_ICON_ID, createWindArrowImage());
     }
 
     if (!map.getSource(COUNTRIES_SOURCE_ID)) {
@@ -1206,7 +1391,153 @@ export function AtlasMapCanvas({
       });
     }
 
-    // Live ISS Satellite & Orbital Track
+    // Solar Terminator (Day/Night shadow)
+    if (!map.getSource(TERMINATOR_POLY_SOURCE_ID)) {
+      map.addSource(TERMINATOR_POLY_SOURCE_ID, {
+        type: 'geojson',
+        data: terminatorGeoJson.polygon as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(TERMINATOR_FILL_LAYER)) {
+      map.addLayer(
+        {
+          id: TERMINATOR_FILL_LAYER,
+          type: 'fill',
+          source: TERMINATOR_POLY_SOURCE_ID,
+          paint: {
+            'fill-color': '#020617',
+            'fill-opacity': isDark ? 0.34 : 0.24,
+          },
+        },
+        COUNTRIES_LINE_LAYER,
+      );
+    }
+    if (!map.getSource(TERMINATOR_LINE_SOURCE_ID)) {
+      map.addSource(TERMINATOR_LINE_SOURCE_ID, {
+        type: 'geojson',
+        data: terminatorGeoJson.line as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(TERMINATOR_LINE_LAYER)) {
+      map.addLayer({
+        id: TERMINATOR_LINE_LAYER,
+        type: 'line',
+        source: TERMINATOR_LINE_SOURCE_ID,
+        paint: {
+          'line-color': '#fbbf24',
+          'line-width': 1.4,
+          'line-dasharray': [4, 3],
+          'line-opacity': 0.55,
+        },
+      });
+    }
+
+    // UNESCO World Heritage Sites
+    if (!map.getSource(HERITAGE_SOURCE_ID)) {
+      map.addSource(HERITAGE_SOURCE_ID, {
+        type: 'geojson',
+        data: heritageGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(HERITAGE_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: HERITAGE_CIRCLE_LAYER,
+        type: 'circle',
+        source: HERITAGE_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 2.8, 5, 4.8, 9, 7],
+          'circle-color': ['match', ['get', 'danger'], 1, '#f43f5e', '#f59e0b'],
+          'circle-opacity': 0.9,
+          'circle-stroke-width': 1.3,
+          'circle-stroke-color': '#fffbeb',
+        },
+      });
+    }
+
+    // GBIF Biodiversity Sightings
+    if (!map.getSource(BIODIVERSITY_SOURCE_ID)) {
+      map.addSource(BIODIVERSITY_SOURCE_ID, {
+        type: 'geojson',
+        data: biodiversityGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(BIODIVERSITY_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: BIODIVERSITY_CIRCLE_LAYER,
+        type: 'circle',
+        source: BIODIVERSITY_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 3.2, 5, 5.2, 9, 7],
+          'circle-color': '#84cc16',
+          'circle-opacity': 0.88,
+          'circle-stroke-width': 1.2,
+          'circle-stroke-color': '#1a2e05',
+        },
+      });
+    }
+
+    // Live Wind, Dust & AQI global grid (Open-Meteo batch API)
+    if (!map.getSource(WIND_SOURCE_ID)) {
+      map.addSource(WIND_SOURCE_ID, {
+        type: 'geojson',
+        data: windGeoJson as unknown as GeoJSONSourceSpecification['data'],
+      });
+    }
+    if (!map.getLayer(WIND_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: WIND_CIRCLE_LAYER,
+        type: 'circle',
+        source: WIND_SOURCE_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['get', 'speedKmh'], 0, 14, 20, 19, 45, 26],
+          'circle-color': [
+            'match',
+            ['get', 'severity'],
+            'high', '#e11d48',
+            'moderate', '#f59e0b',
+            '#38bdf8',
+          ],
+          'circle-opacity': 0.34,
+          'circle-stroke-width': 1.4,
+          'circle-stroke-color': [
+            'match',
+            ['get', 'severity'],
+            'high', '#fda4af',
+            'moderate', '#fde68a',
+            '#7dd3fc',
+          ],
+          'circle-stroke-opacity': 0.65,
+        },
+      });
+    }
+    if (!map.getLayer(WIND_ARROW_LAYER)) {
+      map.addLayer({
+        id: WIND_ARROW_LAYER,
+        type: 'symbol',
+        source: WIND_SOURCE_ID,
+        layout: {
+          'icon-image': WIND_ARROW_ICON_ID,
+          'icon-size': 0.82,
+          'icon-rotate': ['get', 'arrowRotate'],
+          'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'text-field': ['concat', ['to-string', ['get', 'speedKmh']], ' km/h'],
+          'text-size': 10,
+          'text-offset': [0, 1.85],
+          'text-allow-overlap': false,
+        },
+        paint: {
+          'icon-opacity': 0.92,
+          'text-color': isDark ? '#e0f2fe' : '#0f172a',
+          'text-halo-color': isDark ? '#020617' : '#ffffff',
+          'text-halo-width': 1.2,
+          'text-opacity': 0.9,
+        },
+      });
+    }
+
+    // Live Active Satellites & Selected/ISS Orbital Track
     if (!map.getSource(ISS_TRACK_SOURCE_ID)) {
       map.addSource(ISS_TRACK_SOURCE_ID, {
         type: 'geojson',
@@ -1238,6 +1569,7 @@ export function AtlasMapCanvas({
         id: ISS_POS_HALO_LAYER,
         type: 'circle',
         source: ISS_POS_SOURCE_ID,
+        filter: ['==', ['get', 'category'], 'iss'],
         paint: {
           'circle-radius': 18,
           'circle-color': '#22d3ee',
@@ -1253,10 +1585,81 @@ export function AtlasMapCanvas({
         type: 'circle',
         source: ISS_POS_SOURCE_ID,
         paint: {
-          'circle-radius': 6.5,
-          'circle-color': '#cffafe',
-          'circle-stroke-width': 2.5,
-          'circle-stroke-color': '#0891b2',
+          'circle-radius': [
+            'match',
+            ['get', 'category'],
+            'iss', 6.8,
+            'telescope', 5.8,
+            'station', 5.8,
+            4.2,
+          ],
+          'circle-color': [
+            'match',
+            ['get', 'category'],
+            'iss', '#cffafe',
+            'telescope', '#e879f9',
+            'starlink', '#60a5fa',
+            'station', '#fde047',
+            '#38bdf8',
+          ],
+          'circle-stroke-width': 1.8,
+          'circle-stroke-color': '#083344',
+        },
+      });
+    }
+
+    if (!map.getSource(MEASURE_LINE_SOURCE_ID)) {
+      map.addSource(MEASURE_LINE_SOURCE_ID, {
+        type: 'geojson',
+        data: {type: 'FeatureCollection', features: []},
+      });
+    }
+    if (!map.getLayer(MEASURE_LINE_LAYER)) {
+      map.addLayer({
+        id: MEASURE_LINE_LAYER,
+        type: 'line',
+        source: MEASURE_LINE_SOURCE_ID,
+        layout: {'line-join': 'round', 'line-cap': 'round'},
+        paint: {
+          'line-color': '#22d3ee',
+          'line-width': 2.6,
+          'line-dasharray': [2.2, 1.8],
+          'line-opacity': 0.95,
+        },
+      });
+    }
+    if (!map.getSource(MEASURE_POINTS_SOURCE_ID)) {
+      map.addSource(MEASURE_POINTS_SOURCE_ID, {
+        type: 'geojson',
+        data: {type: 'FeatureCollection', features: []},
+      });
+    }
+    if (!map.getLayer(MEASURE_POINTS_CIRCLE_LAYER)) {
+      map.addLayer({
+        id: MEASURE_POINTS_CIRCLE_LAYER,
+        type: 'circle',
+        source: MEASURE_POINTS_SOURCE_ID,
+        paint: {
+          'circle-radius': 8,
+          'circle-color': '#06b6d4',
+          'circle-stroke-width': 2.2,
+          'circle-stroke-color': '#ecfeff',
+        },
+      });
+    }
+    if (!map.getLayer(MEASURE_POINTS_LABEL_LAYER)) {
+      map.addLayer({
+        id: MEASURE_POINTS_LABEL_LAYER,
+        type: 'symbol',
+        source: MEASURE_POINTS_SOURCE_ID,
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-size': 11,
+          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-allow-overlap': true,
+        },
+        paint: {
+          'text-color': '#083344',
         },
       });
     }
@@ -1394,6 +1797,18 @@ export function AtlasMapCanvas({
       bindPointHover(POWER_CIRCLE_LAYER, (props) => `⚡ ${String(props.name ?? 'Plant')} · ${Number(props.capacityMw ?? 0)} MW (${String(props.fuel ?? '')})`);
       bindPointHover(ISS_POS_DOT_LAYER, (props) => `🛰 ${String(props.name ?? 'ISS')} · ${Number(props.altitudeKm ?? 408)} km`);
       bindPointHover(CABLES_LINE_LAYER, (props) => `🔌 ${String(props.name ?? 'Submarine Cable')}`);
+      bindPointHover(HERITAGE_CIRCLE_LAYER, (props) => `🏛 ${String(props.name ?? 'Heritage Site')}`);
+      bindPointHover(BIODIVERSITY_CIRCLE_LAYER, (props) => `🌿 ${String(props.label ?? 'Species')}`);
+      const formatWindTooltip = (props: Record<string, unknown>) => {
+        const parts = [`💨 ${Number(props.speedKmh ?? 0)} km/h (${Number(props.dirDeg ?? 0)}°)`];
+        if (typeof props.tempC === 'number') parts.push(`${props.tempC}°C`);
+        if (typeof props.aqi === 'number') parts.push(`AQI ${props.aqi}`);
+        if (typeof props.pm25 === 'number') parts.push(`PM2.5 ${props.pm25}`);
+        if (typeof props.dust === 'number') parts.push(`Dust ${props.dust}`);
+        return parts.join(' · ');
+      };
+      bindPointHover(WIND_CIRCLE_LAYER, formatWindTooltip);
+      bindPointHover(WIND_ARROW_LAYER, formatWindTooltip);
       bindPointHover(AIRCRAFT_SYMBOL_LAYER, (props) => {
         const callsign = String(props.callsign ?? 'Aircraft');
         const alt = typeof props.altitudeFt === 'number' ? `${formatNumber(props.altitudeFt)} ft` : '';
@@ -1409,6 +1824,10 @@ export function AtlasMapCanvas({
       });
 
       map.on('click', (event) => {
+        if (measureModeRef.current) {
+          addMeasurePoint([event.lngLat.lng, event.lngLat.lat]);
+          return;
+        }
         const pad = 8;
         const hitBox: [[number, number], [number, number]] = [
           [event.point.x - pad, event.point.y - pad],
@@ -1427,6 +1846,8 @@ export function AtlasMapCanvas({
           AIRPORTS_CIRCLE_LAYER,
           PORTS_CIRCLE_LAYER,
           POWER_CIRCLE_LAYER,
+          HERITAGE_CIRCLE_LAYER,
+          BIODIVERSITY_CIRCLE_LAYER,
           CABLES_LINE_LAYER,
         ].filter((layerId) => Boolean(map.getLayer(layerId)));
         const entityHits =
@@ -1436,9 +1857,13 @@ export function AtlasMapCanvas({
           const issHit = entityHits.find(
             (h) => h.layer.id === ISS_POS_DOT_LAYER || h.layer.id === ISS_POS_HALO_LAYER,
           );
-          if (issHit && satelliteRef.current) {
-            selectSatellite(satelliteRef.current);
-            return;
+          if (issHit) {
+            const satId = Number(issHit.properties?.id ?? 25544);
+            const sat = satByIdRef.current.get(satId) ?? Array.from(satByIdRef.current.values())[0];
+            if (sat) {
+              selectSatellite(sat);
+              return;
+            }
           }
           const acHit = entityHits.find((h) => h.layer.id === AIRCRAFT_SYMBOL_LAYER);
           if (acHit) {
@@ -1513,6 +1938,22 @@ export function AtlasMapCanvas({
               return;
             }
           }
+          const heritageHit = entityHits.find((h) => h.layer.id === HERITAGE_CIRCLE_LAYER);
+          if (heritageHit) {
+            const h = heritageByIdRef.current.get(String(heritageHit.properties?.id ?? ''));
+            if (h) {
+              selectHeritage(h);
+              return;
+            }
+          }
+          const bioHit = entityHits.find((h) => h.layer.id === BIODIVERSITY_CIRCLE_LAYER);
+          if (bioHit) {
+            const b = bioByIdRef.current.get(String(bioHit.properties?.id ?? ''));
+            if (b) {
+              selectBiodiversity(b);
+              return;
+            }
+          }
           const cableHit = entityHits.find((h) => h.layer.id === CABLES_LINE_LAYER);
           if (cableHit) {
             selectCable({
@@ -1530,8 +1971,9 @@ export function AtlasMapCanvas({
             layers: [COUNTRIES_FILL_LAYER],
           });
           const ccn3 = String(countryHits[0]?.properties?.id ?? '');
+          const countryName = String(countryHits[0]?.properties?.name ?? '');
           if (ccn3) {
-            selectCountry(ccn3, 'info');
+            selectCountry(ccn3, 'info', countryName || undefined);
           }
         }
       });
@@ -1610,6 +2052,184 @@ export function AtlasMapCanvas({
     (map.getSource(ISS_POS_SOURCE_ID) as GeoJSONSource | undefined)?.setData(issPosGeoJson as unknown as GeoJSONSourceSpecification['data']);
   }, [issPosGeoJson, issTrackGeoJson, styleRevision]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(HERITAGE_SOURCE_ID) as GeoJSONSource | undefined)?.setData(heritageGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [heritageGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(BIODIVERSITY_SOURCE_ID) as GeoJSONSource | undefined)?.setData(biodiversityGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [biodiversityGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(WIND_SOURCE_ID) as GeoJSONSource | undefined)?.setData(windGeoJson as unknown as GeoJSONSourceSpecification['data']);
+  }, [windGeoJson, styleRevision]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    (map.getSource(TERMINATOR_POLY_SOURCE_ID) as GeoJSONSource | undefined)?.setData(terminatorGeoJson.polygon as unknown as GeoJSONSourceSpecification['data']);
+    (map.getSource(TERMINATOR_LINE_SOURCE_ID) as GeoJSONSource | undefined)?.setData(terminatorGeoJson.line as unknown as GeoJSONSourceSpecification['data']);
+  }, [terminatorGeoJson, styleRevision]);
+
+  // 3D Globe / flat Mercator projection toggle
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    try {
+      (map as unknown as {setProjection: (spec: {type: string}) => void}).setProjection({
+        type: projection,
+      });
+    } catch {
+      // Fallback gracefully if older WebGL renderer rejects globe projection
+    }
+  }, [projection, styleRevision]);
+
+  // Apply dynamic per-layer opacity sliders cleanly
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const op = (id: keyof typeof layerOpacity, fallback: number) =>
+      Math.max(0.05, Math.min(1, layerOpacity[id] ?? fallback));
+
+    if (map.getLayer(TERMINATOR_FILL_LAYER)) {
+      map.setPaintProperty(TERMINATOR_FILL_LAYER, 'fill-opacity', op('terminator', 0.34));
+    }
+    if (map.getLayer(RADAR_RASTER_LAYER)) {
+      map.setPaintProperty(RADAR_RASTER_LAYER, 'raster-opacity', op('radar', 0.62));
+    }
+    if (map.getLayer(GIBS_RASTER_LAYER)) {
+      map.setPaintProperty(GIBS_RASTER_LAYER, 'raster-opacity', op('satelliteImagery', 0.78));
+    }
+    if (map.getLayer(WIND_CIRCLE_LAYER)) {
+      map.setPaintProperty(WIND_CIRCLE_LAYER, 'circle-opacity', op('wind', 0.85) * 0.42);
+      map.setPaintProperty(WIND_CIRCLE_LAYER, 'circle-stroke-opacity', op('wind', 0.85) * 0.72);
+    }
+    if (map.getLayer(WIND_ARROW_LAYER)) {
+      const wOp = op('wind', 0.85);
+      map.setPaintProperty(WIND_ARROW_LAYER, 'icon-opacity', wOp);
+      map.setPaintProperty(WIND_ARROW_LAYER, 'text-opacity', wOp);
+    }
+    if (map.getLayer(CABLES_LINE_LAYER)) {
+      map.setPaintProperty(CABLES_LINE_LAYER, 'line-opacity', op('cables', 0.72));
+    }
+    if (map.getLayer(QUAKES_CIRCLE_LAYER)) {
+      map.setPaintProperty(QUAKES_CIRCLE_LAYER, 'circle-opacity', op('earthquakes', 0.72));
+    }
+    if (map.getLayer(HERITAGE_CIRCLE_LAYER)) {
+      map.setPaintProperty(HERITAGE_CIRCLE_LAYER, 'circle-opacity', op('heritage', 0.9));
+    }
+    if (map.getLayer(BIODIVERSITY_CIRCLE_LAYER)) {
+      map.setPaintProperty(BIODIVERSITY_CIRCLE_LAYER, 'circle-opacity', op('biodiversity', 0.88));
+    }
+  }, [layerOpacity, layers.radar, layers.satelliteImagery, styleRevision]);
+
+  // RainViewer animated raster precipitation radar tile layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    if (layers.radar && radarFrame) {
+      if (map.getLayer(RADAR_RASTER_LAYER)) map.removeLayer(RADAR_RASTER_LAYER);
+      if (map.getSource(RADAR_SOURCE_ID)) map.removeSource(RADAR_SOURCE_ID);
+      map.addSource(RADAR_SOURCE_ID, {
+        type: 'raster',
+        tiles: [radarFrame.tileUrl],
+        tileSize: 256,
+        maxzoom: 7,
+      });
+      map.addLayer(
+        {
+          id: RADAR_RASTER_LAYER,
+          type: 'raster',
+          source: RADAR_SOURCE_ID,
+          paint: {
+            'raster-opacity': layerOpacity.radar ?? 0.62,
+            'raster-fade-duration': 200,
+          },
+        },
+        COUNTRIES_LINE_LAYER,
+      );
+    } else {
+      if (map.getLayer(RADAR_RASTER_LAYER)) map.removeLayer(RADAR_RASTER_LAYER);
+      if (map.getSource(RADAR_SOURCE_ID)) map.removeSource(RADAR_SOURCE_ID);
+    }
+  }, [layerOpacity.radar, layers.radar, radarFrame, styleRevision]);
+
+  // NASA GIBS open seasonal satellite imagery raster layer (NDVI / Snow / True Color)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    if (layers.satelliteImagery && gibsFrame) {
+      if (map.getLayer(GIBS_RASTER_LAYER)) map.removeLayer(GIBS_RASTER_LAYER);
+      if (map.getSource(GIBS_SOURCE_ID)) map.removeSource(GIBS_SOURCE_ID);
+      map.addSource(GIBS_SOURCE_ID, {
+        type: 'raster',
+        tiles: [gibsFrame.tileUrl],
+        tileSize: 256,
+        maxzoom: gibsFrame.maxzoom,
+      });
+      const beforeId = map.getLayer(RADAR_RASTER_LAYER)
+        ? RADAR_RASTER_LAYER
+        : map.getLayer(COUNTRIES_LINE_LAYER)
+          ? COUNTRIES_LINE_LAYER
+          : undefined;
+      map.addLayer(
+        {
+          id: GIBS_RASTER_LAYER,
+          type: 'raster',
+          source: GIBS_SOURCE_ID,
+          paint: {
+            'raster-opacity': layerOpacity.satelliteImagery ?? 0.78,
+            'raster-fade-duration': 250,
+          },
+        },
+        beforeId,
+      );
+    } else {
+      if (map.getLayer(GIBS_RASTER_LAYER)) map.removeLayer(GIBS_RASTER_LAYER);
+      if (map.getSource(GIBS_SOURCE_ID)) map.removeSource(GIBS_SOURCE_ID);
+    }
+  }, [gibsFrame, layerOpacity.satelliteImagery, layers.satelliteImagery, styleRevision]);
+
+  // Direct great-circle measurement line & A/B point markers
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const lineSource = map.getSource(MEASURE_LINE_SOURCE_ID) as GeoJSONSource | undefined;
+    const ptsSource = map.getSource(MEASURE_POINTS_SOURCE_ID) as GeoJSONSource | undefined;
+
+    if (ptsSource) {
+      ptsSource.setData({
+        type: 'FeatureCollection',
+        features: measurePoints.map((coord, idx) => ({
+          type: 'Feature',
+          properties: {label: idx === 0 ? 'A' : 'B'},
+          geometry: {type: 'Point', coordinates: coord},
+        })),
+      });
+    }
+    if (lineSource) {
+      const segments =
+        measurePoints.length === 2
+          ? buildMeasureLineSegments(measurePoints[0], measurePoints[1], 72)
+          : [];
+      lineSource.setData({
+        type: 'FeatureCollection',
+        features: segments.map((coords) => ({
+          type: 'Feature',
+          properties: {},
+          geometry: {type: 'LineString', coordinates: coords},
+        })),
+      });
+    }
+    map.getCanvas().style.cursor = measureMode ? 'crosshair' : '';
+  }, [measureMode, measurePoints, styleRevision]);
+
   // Sync aircraft, vessels, selected ring, and route line immediately when data changes
   useEffect(() => {
     const map = mapRef.current;
@@ -1665,6 +2285,12 @@ export function AtlasMapCanvas({
     setVis(ISS_TRACK_LINE_LAYER, layers.satellites);
     setVis(ISS_POS_HALO_LAYER, layers.satellites);
     setVis(ISS_POS_DOT_LAYER, layers.satellites);
+    setVis(TERMINATOR_FILL_LAYER, layers.terminator);
+    setVis(TERMINATOR_LINE_LAYER, layers.terminator);
+    setVis(HERITAGE_CIRCLE_LAYER, layers.heritage);
+    setVis(BIODIVERSITY_CIRCLE_LAYER, layers.biodiversity);
+    setVis(WIND_CIRCLE_LAYER, layers.wind);
+    setVis(WIND_ARROW_LAYER, layers.wind);
   }, [layers, styleRevision]);
 
   // Highlight selected country polygon & apply region filter
@@ -1739,7 +2365,7 @@ export function AtlasMapCanvas({
         ref={containerRef}
         dir="ltr"
         className="h-full w-full"
-        aria-label="Global Pulse Interactive World Atlas"
+        aria-label="SAQR صقر Interactive World Atlas"
       />
 
       {mapError && (

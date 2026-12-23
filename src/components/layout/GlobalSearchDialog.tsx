@@ -84,7 +84,7 @@ export function GlobalSearchDialog() {
           />
         </div>
 
-        <div className="max-h-[380px] space-y-4 overflow-y-auto p-3">
+        <div className="saqr-scroll max-h-[380px] space-y-4 overflow-y-auto p-3">
           {matchingModules.length > 0 && (
             <div>
               <p className="mb-1.5 px-2 text-xs font-medium text-muted-foreground">

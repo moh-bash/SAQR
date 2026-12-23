@@ -88,7 +88,7 @@ export function Sidebar() {
         </NavLink>
       </div>
 
-      <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-2.5 py-4">
+      <nav className="saqr-scroll flex flex-1 flex-col gap-1 overflow-y-auto px-2.5 py-4">
         {!collapsed && (
           <p className="mb-1.5 px-2.5 text-[11px] font-medium text-muted-foreground">
             {t.nav.observatorySection}
