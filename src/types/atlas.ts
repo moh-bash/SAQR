@@ -64,6 +64,7 @@ export interface OnThisDayEvent {
 
 export type InspectorPanelTab =
   | 'info'
+  | 'weather'
   | 'prayer'
   | 'onthisday'
   | 'travel'
@@ -71,6 +72,23 @@ export type InspectorPanelTab =
   | 'news'
   | 'radio'
   | 'cameras';
+
+export type ChoroplethMetricId =
+  | 'population'
+  | 'area'
+  | 'density'
+  | 'founded'
+  | 'renewable'
+  | 'co2'
+  | 'gdp'
+  | 'gdpPerCapita'
+  | 'lifeExpectancy'
+  | 'internetUsers'
+  | 'airports'
+  | 'ports'
+  | 'powerPlants'
+  | 'heritage'
+  | 'liveAircraft';
 
 export type ActiveSidePanel = 'none' | 'layers' | 'filters' | 'settings' | 'sources';
 
@@ -266,19 +284,36 @@ export interface NaturalDisasterEvent {
   url: string;
 }
 
+export interface CountryWeatherDailyItem {
+  date: string;
+  weatherCode: number;
+  tempMaxC: number;
+  tempMinC: number;
+  precipProbPct: number | null;
+  windMaxKmh: number | null;
+  uvIndexMax: number | null;
+  sunrise: string | null;
+  sunset: string | null;
+}
+
 export interface CountryWeather {
   temperatureC: number;
+  apparentTempC?: number | null;
   humidityPct: number;
   windSpeedKmh: number;
+  windDirDeg?: number | null;
+  windGustKmh?: number | null;
   pressureHpa: number;
   weatherCode: number;
   tempMaxC: number | null;
   tempMinC: number | null;
+  uvIndex?: number | null;
   usAqi: number | null;
   pm25: number | null;
   pm10: number | null;
   ozone: number | null;
   no2: number | null;
+  daily?: CountryWeatherDailyItem[];
   updatedAt: string | null;
 }
 

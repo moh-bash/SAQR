@@ -48,10 +48,12 @@ export function CountryWeatherCard({
   weather,
   loading,
   language,
+  expanded = false,
 }: {
   weather: CountryWeather | null | undefined;
   loading: boolean;
   language: 'en' | 'ar';
+  expanded?: boolean;
 }) {
   const isRtl = language === 'ar';
   const aqiMeta =
@@ -59,106 +61,206 @@ export function CountryWeatherCard({
       ? getAqiMeta(weather.usAqi, isRtl)
       : null;
 
+  const todayDaily = weather?.daily?.[0] ?? null;
+
   return (
-    <section className="relative overflow-hidden rounded-xl border border-border/80 bg-gradient-to-br from-sky-500/[0.08] via-background/70 to-cyan-500/[0.04] p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <CloudSun className="h-4 w-4 text-sky-500 dark:text-sky-400" aria-hidden="true" />
-          <span>{isRtl ? 'الطقس وجودة الهواء' : 'Weather & Air Quality'}</span>
+    <div className="space-y-3.5">
+      <section className="relative overflow-hidden rounded-xl border border-border/80 bg-gradient-to-br from-sky-500/[0.10] via-background/70 to-cyan-500/[0.05] p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <CloudSun className="h-4 w-4 text-sky-500 dark:text-sky-400" aria-hidden="true" />
+            <span>{isRtl ? 'الطقس وجودة الهواء' : 'Weather & Air Quality'}</span>
+          </div>
+          {aqiMeta && weather?.usAqi !== null && weather?.usAqi !== undefined && (
+            <div className="flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap">
+              <span className={`font-mono font-semibold tabular-nums ${aqiMeta.textCls}`} dir="ltr">
+                AQI {Math.round(weather.usAqi)}
+              </span>
+              <span className="text-muted-foreground" aria-hidden="true">·</span>
+              <span className={aqiMeta.textCls}>{aqiMeta.label}</span>
+            </div>
+          )}
         </div>
-        {aqiMeta && weather?.usAqi !== null && weather?.usAqi !== undefined && (
-          <div className="flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap">
-            <span className={`font-mono font-semibold tabular-nums ${aqiMeta.textCls}`} dir="ltr">
-              AQI {Math.round(weather.usAqi)}
-            </span>
-            <span className="text-muted-foreground" aria-hidden="true">·</span>
-            <span className={aqiMeta.textCls}>{aqiMeta.label}</span>
+
+        {loading && (
+          <div className="mt-3 space-y-2">
+            <div className="h-8 w-28 animate-pulse rounded-md bg-muted" />
+            <div className="h-4 w-full animate-pulse rounded bg-muted" />
           </div>
         )}
-      </div>
 
-      {loading && (
-        <div className="mt-3 space-y-2">
-          <div className="h-8 w-28 animate-pulse rounded-md bg-muted" />
-          <div className="h-4 w-full animate-pulse rounded bg-muted" />
-        </div>
-      )}
+        {!loading && !weather && (
+          <p className="mt-2.5 text-xs text-muted-foreground">
+            {isRtl ? 'تعذر جلب حالة الطقس حالياً.' : 'Weather data temporarily unavailable.'}
+          </p>
+        )}
 
-      {!loading && !weather && (
-        <p className="mt-2.5 text-xs text-muted-foreground">
-          {isRtl ? 'تعذر جلب حالة الطقس حالياً.' : 'Weather data temporarily unavailable.'}
-        </p>
-      )}
-
-      {weather && (
-        <div className="mt-3 space-y-3">
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <p dir="ltr" className="font-mono text-3xl font-semibold tracking-tight text-foreground tabular-nums leading-none">
-                {weather.temperatureC.toFixed(1)}°
-                <span className="ms-0.5 text-base font-normal text-muted-foreground">C</span>
-              </p>
-              <p className="mt-1.5 text-xs font-medium text-foreground/85">
-                {describeWmoWeatherCode(weather.weatherCode, language)}
-              </p>
+        {weather && (
+          <div className="mt-3 space-y-3">
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <p dir="ltr" className="font-mono text-3xl font-semibold tracking-tight text-foreground tabular-nums leading-none">
+                  {weather.temperatureC.toFixed(1)}°
+                  <span className="ms-0.5 text-base font-normal text-muted-foreground">C</span>
+                </p>
+                <p className="mt-1.5 text-xs font-medium text-foreground/85">
+                  {describeWmoWeatherCode(weather.weatherCode, language)}
+                  {typeof weather.apparentTempC === 'number' && (
+                    <span className="ms-1.5 text-muted-foreground">
+                      · {isRtl ? 'المحسوسة' : 'Feels'} {weather.apparentTempC.toFixed(0)}°
+                    </span>
+                  )}
+                </p>
+              </div>
+              {weather.tempMaxC !== null && weather.tempMinC !== null && (
+                <p dir="ltr" className="pb-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+                  ↑ {weather.tempMaxC.toFixed(0)}° <span className="mx-0.5 opacity-50">/</span> ↓ {weather.tempMinC.toFixed(0)}°
+                </p>
+              )}
             </div>
-            {weather.tempMaxC !== null && weather.tempMinC !== null && (
-              <p dir="ltr" className="pb-0.5 font-mono text-xs text-muted-foreground tabular-nums">
-                ↑ {weather.tempMaxC.toFixed(0)}° <span className="mx-0.5 opacity-50">/</span> ↓ {weather.tempMinC.toFixed(0)}°
-              </p>
+
+            {aqiMeta && weather.usAqi !== null && (
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${aqiMeta.barCls}`}
+                  style={{width: `${Math.min(100, Math.max(8, (weather.usAqi / 200) * 100))}%`}}
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-2 border-t border-border/60 pt-2.5 text-xs">
+              <div>
+                <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                  <Droplets className="h-3 w-3 text-sky-500 dark:text-sky-400" aria-hidden="true" />
+                  {isRtl ? 'الرطوبة' : 'Humidity'}
+                </p>
+                <p dir="ltr" className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums">
+                  {Math.round(weather.humidityPct)}%
+                </p>
+              </div>
+              <div>
+                <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                  <Wind className="h-3 w-3 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                  {isRtl ? 'الرياح' : 'Wind'}
+                </p>
+                <p dir="ltr" className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums">
+                  {weather.windSpeedKmh.toFixed(0)} <span className="text-[10px] font-normal text-muted-foreground">km/h</span>
+                </p>
+              </div>
+              <div>
+                <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                  <Gauge className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  {isRtl ? 'الضغط' : 'Pressure'}
+                </p>
+                <p dir="ltr" className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums">
+                  {Math.round(weather.pressureHpa)} <span className="text-[10px] font-normal text-muted-foreground">hPa</span>
+                </p>
+              </div>
+            </div>
+
+            {expanded && (typeof weather.windGustKmh === 'number' || typeof todayDaily?.uvIndexMax === 'number' || todayDaily?.sunrise) && (
+              <div className="grid grid-cols-3 gap-2 border-t border-border/50 pt-2.5 text-xs">
+                <div>
+                  <p className="text-[10.5px] text-muted-foreground">
+                    {isRtl ? 'هبّات الرياح' : 'Wind Gusts'}
+                  </p>
+                  <p dir="ltr" className="mt-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
+                    {typeof weather.windGustKmh === 'number' ? `${Math.round(weather.windGustKmh)} km/h` : '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10.5px] text-muted-foreground">
+                    {isRtl ? 'أعلى أشعة UV' : 'Max UV'}
+                  </p>
+                  <p dir="ltr" className="mt-0.5 font-mono text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                    {typeof (weather.uvIndex ?? todayDaily?.uvIndexMax) === 'number'
+                      ? (weather.uvIndex ?? todayDaily?.uvIndexMax)!.toFixed(1)
+                      : '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10.5px] text-muted-foreground">
+                    {isRtl ? 'شروق / غروب' : 'Sun'}
+                  </p>
+                  <p dir="ltr" className="mt-0.5 font-mono text-[11px] font-semibold text-foreground tabular-nums">
+                    {todayDaily?.sunrise ? todayDaily.sunrise.slice(11, 16) : '—'} /{' '}
+                    {todayDaily?.sunset ? todayDaily.sunset.slice(11, 16) : '—'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {(weather.pm25 !== null || weather.pm10 !== null || weather.ozone !== null) && (
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border/50 pt-2 font-mono text-[10.5px] text-muted-foreground tabular-nums" dir="ltr">
+                {weather.pm25 !== null && <span>PM2.5 {weather.pm25.toFixed(1)}</span>}
+                {weather.pm10 !== null && <span>· PM10 {weather.pm10.toFixed(1)}</span>}
+                {weather.ozone !== null && <span>· O₃ {weather.ozone.toFixed(0)}</span>}
+                {weather.no2 !== null && <span>· NO₂ {weather.no2.toFixed(1)}</span>}
+              </div>
             )}
           </div>
+        )}
+      </section>
 
-          {aqiMeta && weather.usAqi !== null && (
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${aqiMeta.barCls}`}
-                style={{width: `${Math.min(100, Math.max(8, (weather.usAqi / 200) * 100))}%`}}
-              />
-            </div>
-          )}
-
-          <div className="grid grid-cols-3 gap-2 border-t border-border/60 pt-2.5 text-xs">
-            <div>
-              <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
-                <Droplets className="h-3 w-3 text-sky-500 dark:text-sky-400" aria-hidden="true" />
-                {isRtl ? 'الرطوبة' : 'Humidity'}
-              </p>
-              <p dir="ltr" className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums">
-                {Math.round(weather.humidityPct)}%
-              </p>
-            </div>
-            <div>
-              <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
-                <Wind className="h-3 w-3 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
-                {isRtl ? 'الرياح' : 'Wind'}
-              </p>
-              <p dir="ltr" className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums">
-                {weather.windSpeedKmh.toFixed(0)} <span className="text-[10px] font-normal text-muted-foreground">km/h</span>
-              </p>
-            </div>
-            <div>
-              <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
-                <Gauge className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                {isRtl ? 'الضغط' : 'Pressure'}
-              </p>
-              <p dir="ltr" className="mt-0.5 font-mono text-sm font-semibold text-foreground tabular-nums">
-                {Math.round(weather.pressureHpa)} <span className="text-[10px] font-normal text-muted-foreground">hPa</span>
-              </p>
-            </div>
+      {/* 7-Day Forecast List */}
+      {expanded && weather?.daily && weather.daily.length > 0 && (
+        <section className="space-y-2 rounded-xl border border-border/80 bg-card/65 p-3.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-foreground">
+              {isRtl ? 'توقعات الطقس لـ 7 أيام' : '7-Day Forecast'}
+            </span>
+            <span className="font-mono text-[10px] text-muted-foreground">Open-Meteo</span>
           </div>
-
-          {(weather.pm25 !== null || weather.pm10 !== null || weather.ozone !== null) && (
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border/50 pt-2 font-mono text-[10.5px] text-muted-foreground tabular-nums" dir="ltr">
-              {weather.pm25 !== null && <span>PM2.5 {weather.pm25.toFixed(1)}</span>}
-              {weather.pm10 !== null && <span>· PM10 {weather.pm10.toFixed(1)}</span>}
-              {weather.ozone !== null && <span>· O₃ {weather.ozone.toFixed(0)}</span>}
-              {weather.no2 !== null && <span>· NO₂ {weather.no2.toFixed(1)}</span>}
-            </div>
-          )}
-        </div>
+          <ul className="divide-y divide-border/60">
+            {weather.daily.map((day, idx) => {
+              const dt = new Date(`${day.date}T12:00:00Z`);
+              const dayName =
+                idx === 0
+                  ? isRtl
+                    ? 'اليوم'
+                    : 'Today'
+                  : dt.toLocaleDateString(isRtl ? 'ar-EG' : 'en-US', {
+                      weekday: 'short',
+                      day: 'numeric',
+                      month: 'short',
+                    });
+              return (
+                <li
+                  key={day.date}
+                  className="flex items-center justify-between gap-2 py-2 text-xs first:pt-1 last:pb-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-foreground">{dayName}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {describeWmoWeatherCode(day.weatherCode, language)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] tabular-nums" dir="ltr">
+                    {day.precipProbPct !== null && day.precipProbPct > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-sky-500">
+                        <Droplets className="h-3 w-3" aria-hidden="true" />
+                        {Math.round(day.precipProbPct)}%
+                      </span>
+                    )}
+                    {day.windMaxKmh !== null && (
+                      <span className="hidden text-muted-foreground sm:inline">
+                        {Math.round(day.windMaxKmh)} km/h
+                      </span>
+                    )}
+                    <span className="w-16 text-end font-semibold text-foreground">
+                      {Math.round(day.tempMaxC)}°{' '}
+                      <span className="font-normal text-muted-foreground">
+                        / {Math.round(day.tempMinC)}°
+                      </span>
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
-    </section>
+    </div>
   );
 }
 

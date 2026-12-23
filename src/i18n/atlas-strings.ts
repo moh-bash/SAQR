@@ -61,6 +61,7 @@ export interface AtlasStrings {
   inspector: {
     tabs: {
       info: string;
+      weather: string;
       prayer: string;
       onthisday: string;
       travel: string;
@@ -328,6 +329,7 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
     inspector: {
       tabs: {
         info: 'Overview',
+        weather: 'Weather',
         prayer: 'Prayer',
         onthisday: 'History',
         travel: 'Travel',
@@ -596,6 +598,7 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
     inspector: {
       tabs: {
         info: 'الدولة',
+        weather: 'الطقس',
         prayer: 'الصلاة',
         onthisday: 'حدث اليوم',
         travel: 'السفر',

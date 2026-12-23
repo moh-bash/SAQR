@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  CloudSun,
   Crosshair,
   Download,
   ExternalLink,
@@ -43,6 +44,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {CameraStreamPlayer} from '@/features/atlas/CameraStreamPlayer';
 import {CountryAlertStrip} from '@/features/atlas/CountryInsightsWidgets';
+import {CountryPhotoSlider} from '@/features/atlas/CountryPhotoSlider';
 import {
   CountryOnThisDayTab,
   CountryPrayerTab,
@@ -156,7 +158,12 @@ export function AtlasInspectorDrawer({
   const layers = useAtlasStore((state) => state.layers);
   const projection = useAtlasStore((state) => state.projection);
   const favoriteCountries = useFavoritesStore((state) => state.favoriteCountries);
+  const favoriteCities = useFavoritesStore((state) => state.favoriteCities);
+  const trackedAircraft = useFavoritesStore((state) => state.trackedAircraft);
+  const trackedVessels = useFavoritesStore((state) => state.trackedVessels);
   const toggleFavoriteCountry = useFavoritesStore((state) => state.toggleFavoriteCountry);
+  const toggleTrackedAircraft = useFavoritesStore((state) => state.toggleTrackedAircraft);
+  const toggleTrackedVessel = useFavoritesStore((state) => state.toggleTrackedVessel);
 
   const selectedCcn3 = useAtlasStore((state) => state.selectedCountryCcn3);
   const selectedCountryName = useAtlasStore((state) => state.selectedCountryName);
@@ -196,8 +203,27 @@ export function AtlasInspectorDrawer({
   const [copiedLink, setCopiedLink] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const tabsScrollRef = useRef<HTMLDivElement | null>(null);
   const [tabScrollState, setTabScrollState] = useState({canPrev: false, canNext: false});
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [exportMenuOpen]);
 
   const allCountriesList = useMemo(() => Array.from(countriesByCca3.values()), [countriesByCca3]);
 
@@ -487,9 +513,27 @@ export function AtlasInspectorDrawer({
       indicators: indicatorsQuery.data ?? [],
       summaryText: wd?.wikipediaSummary ?? null,
       localClock: country ? formatCountryLocalClock(country.timezones[0], isRtl) : null,
+      headOfState: wd?.headOfState ?? null,
+      governmentForm: wd?.governmentForm ?? null,
+      drivingSide: wd?.drivingSide ?? null,
+      inceptionDate: wd?.inceptionDate ?? null,
       theme: resolvedTheme,
     };
   };
+
+  const activeAlertZone = favoriteCities[0]
+    ? {
+        lat: favoriteCities[0].lat,
+        lon: favoriteCities[0].lon,
+        label: isRtl && favoriteCities[0].nameAr ? favoriteCities[0].nameAr : favoriteCities[0].nameEn,
+      }
+    : country
+      ? {
+          lat: country.latlng[0],
+          lon: country.latlng[1],
+          label: isRtl ? country.nameArabic : country.nameCommon,
+        }
+      : null;
 
   return (
     <aside
@@ -533,14 +577,42 @@ export function AtlasInspectorDrawer({
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={clearSelection}
-              aria-label="Close"
-              className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => toggleTrackedAircraft(selectedAircraft, activeAlertZone)}
+                title={
+                  trackedAircraft.some(
+                    (a) => a.hex.toLowerCase() === selectedAircraft.hex.toLowerCase(),
+                  )
+                    ? isRtl
+                      ? 'إلغاء تثبيت تنبيه الطائرة'
+                      : 'Unpin flight alert'
+                    : isRtl
+                      ? 'تثبيت وتنبيه عند الهبوط أو الاقتراب'
+                      : 'Pin & alert on landing/zone'
+                }
+                aria-label="Pin aircraft alert"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-amber-500/15 hover:text-amber-500 cursor-pointer"
+              >
+                <Star
+                  className={cn(
+                    'h-4 w-4',
+                    trackedAircraft.some(
+                      (a) => a.hex.toLowerCase() === selectedAircraft.hex.toLowerCase(),
+                    ) && 'fill-amber-400 text-amber-500',
+                  )}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                aria-label="Close"
+                className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           <div className="saqr-scroll flex-1 space-y-3.5 overflow-y-auto p-4">
@@ -786,14 +858,39 @@ export function AtlasInspectorDrawer({
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={clearSelection}
-              aria-label="Close"
-              className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => toggleTrackedVessel(selectedVessel, activeAlertZone)}
+                title={
+                  trackedVessels.some((v) => v.mmsi === selectedVessel.mmsi)
+                    ? isRtl
+                      ? 'إلغاء تثبيت تنبيه السفينة'
+                      : 'Unpin vessel alert'
+                    : isRtl
+                      ? 'تثبيت وتنبيه عند دخول المنطقة'
+                      : 'Pin & alert on entering zone'
+                }
+                aria-label="Pin vessel alert"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-emerald-500/15 hover:text-emerald-500 cursor-pointer"
+              >
+                <Star
+                  className={cn(
+                    'h-4 w-4',
+                    trackedVessels.some((v) => v.mmsi === selectedVessel.mmsi) &&
+                      'fill-emerald-400 text-emerald-500',
+                  )}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                aria-label="Close"
+                className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           <div className="saqr-scroll flex-1 space-y-3.5 overflow-y-auto p-4">
@@ -936,6 +1033,11 @@ export function AtlasInspectorDrawer({
             activeCls: 'text-sky-600 dark:text-sky-400',
           },
           {
+            id: 'weather',
+            icon: <CloudSun className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-sky-500 dark:text-cyan-300',
+          },
+          {
             id: 'prayer',
             icon: <MoonStar className="h-3.5 w-3.5" aria-hidden="true" />,
             activeCls: 'text-emerald-600 dark:text-emerald-400',
@@ -978,22 +1080,21 @@ export function AtlasInspectorDrawer({
 
         return (
           <>
-            {/* Compact Single-Row Country Hero Header */}
-            <header className="relative shrink-0 overflow-hidden border-b border-border/80 px-3.5 py-2.5">
+            {/* Compact Single-Row Country Hero Header (overflow kept on inner backdrop so export dropdown never clips!) */}
+            <header className="relative z-30 shrink-0 border-b border-border/80 px-3.5 py-2.5">
               {country?.flagPng && (
-                <>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 overflow-hidden"
+                >
                   <img
                     src={country.flagPng}
                     alt=""
-                    aria-hidden="true"
                     referrerPolicy="no-referrer"
-                    className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-[0.14] blur-2xl dark:opacity-[0.2]"
+                    className="h-full w-full scale-125 object-cover opacity-[0.14] blur-2xl dark:opacity-[0.2]"
                   />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-card via-card/85 to-card/60"
-                  />
-                </>
+                  <div className="absolute inset-0 bg-gradient-to-t from-card via-card/85 to-card/60" />
+                </div>
               )}
 
               <div className="relative flex items-center justify-between gap-2.5">
@@ -1128,7 +1229,7 @@ export function AtlasInspectorDrawer({
                           <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
                       </button>
-                      <div className="relative">
+                      <div ref={exportMenuRef} className="relative">
                         <button
                           type="button"
                           onClick={() => setExportMenuOpen((p) => !p)}
@@ -1338,12 +1439,8 @@ export function AtlasInspectorDrawer({
                         />
                       </div>
 
-                      {/* Live Weather & Air Quality (Open-Meteo) */}
-                      <CountryWeatherCard
-                        weather={weatherQuery.data}
-                        loading={weatherQuery.isLoading}
-                        language={language}
-                      />
+                      {/* Wikimedia Commons Country Photography Slider */}
+                      <CountryPhotoSlider country={country} language={language} />
 
                       {/* Wikipedia Summary */}
                       {wd?.wikipediaSummary && (
@@ -1565,6 +1662,23 @@ export function AtlasInspectorDrawer({
                     </div>
 
                     <p className="text-[11px] text-muted-foreground">{s.openDataSourceNote}</p>
+                  </div>
+                )}
+
+                {/* Dedicated Weather & 7-Day Forecast Tab */}
+                {tab === 'weather' && (
+                  <div className="space-y-4">
+                    <CountryWeatherCard
+                      weather={weatherQuery.data}
+                      loading={weatherQuery.isLoading}
+                      language={language}
+                      expanded
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      {isRtl
+                        ? 'الطقس وجودة الهواء وتوقعات 7 أيام من Open-Meteo (مفتوحة وبدون مفتاح API).'
+                        : 'Live weather, air quality, and 7-day forecast powered by Open-Meteo.'}
+                    </p>
                   </div>
                 )}
 

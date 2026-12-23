@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Database,
   Filter,
   Globe,
@@ -10,6 +11,7 @@ import {
   Search,
   Settings,
   Ship,
+  X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '@/components/layout/BrandMark';
@@ -22,11 +24,14 @@ import {AtlasSidePanel} from '@/features/atlas/AtlasSidePanel';
 import {CountryCompareModal} from '@/features/atlas/CountryCompareModal';
 import {FavoritesPopover} from '@/features/atlas/FavoritesPopover';
 import {GibsPlayerBar} from '@/features/atlas/GibsPlayerBar';
+import {GibsSwipeOverlay} from '@/features/atlas/GibsSwipeOverlay';
 import {MapLegendBadge} from '@/features/atlas/MapLegendBadge';
 import {MeasureToolBar} from '@/features/atlas/MeasureToolBar';
 import {PrayerReminderWatcher} from '@/features/atlas/PrayerReminderWatcher';
 import {ProximityAlertBanner} from '@/features/atlas/ProximityAlertBanner';
 import {RadarPlayerBar} from '@/features/atlas/RadarPlayerBar';
+import {RANKING_METRICS, RankingsModal} from '@/features/atlas/RankingsModal';
+import {TrackedFleetWatcher} from '@/features/atlas/TrackedFleetWatcher';
 import {UnifiedSearchPalette} from '@/features/atlas/UnifiedSearchPalette';
 import {
   useActiveSatellitesQuery,
@@ -56,10 +61,12 @@ import {ATLAS_STRINGS} from '@/i18n/atlas-strings';
 import {computeCountryProximityAlerts} from '@/lib/geo/proximity-alerts';
 import {cn} from '@/lib/utils/cn';
 import {parseAtlasShareUrl} from '@/lib/utils/deep-link';
+import {exportGibsSwipeCardPng} from '@/lib/utils/export-country';
 import {buildGibsMonthlyFrames} from '@/services/adapters/gibs.adapter';
 import {repropagateSatellites} from '@/services/adapters/satellite.adapter';
 import {openVesselStream} from '@/services/adapters/vessels.service';
 import {useAtlasStore} from '@/store/useAtlasStore';
+import {usePreferencesStore} from '@/store/usePreferencesStore';
 import type {GibsLayerMode, LiveVessel, SatelliteState, StreamConnectionState, TimeWindowFilter} from '@/types/atlas';
 
 const TIME_WINDOW_MS: Record<TimeWindowFilter, number> = {
@@ -88,10 +95,14 @@ export function AtlasPage() {
   const selectedVessel = useAtlasStore((state) => state.selectedVessel);
   const selectedSatelliteId = useAtlasStore((state) => state.selectedSatellite?.id ?? null);
   const openCompare = useAtlasStore((state) => state.openCompare);
+  const openRankings = useAtlasStore((state) => state.openRankings);
+  const choroplethMetric = useAtlasStore((state) => state.choroplethMetric);
+  const setChoroplethOverlay = useAtlasStore((state) => state.setChoroplethOverlay);
   const measureMode = useAtlasStore((state) => state.measureMode);
   const toggleMeasureMode = useAtlasStore((state) => state.toggleMeasureMode);
   const clearSelection = useAtlasStore((state) => state.clearSelection);
   const requestFlyTo = useAtlasStore((state) => state.requestFlyTo);
+  const theme = usePreferencesStore((state) => state.theme);
   const hasInspectorSelection = useAtlasStore((state) =>
     Boolean(
       state.selectedCountryCcn3 ||
@@ -267,10 +278,14 @@ export function AtlasPage() {
       ? radarFrames[Math.min(radarFrameIndex, radarFrames.length - 1)]
       : null;
 
-  // NASA GIBS seasonal satellite imagery timeline state
+  // NASA GIBS seasonal satellite imagery timeline & split-screen swipe comparison state
   const [gibsMode, setGibsMode] = useState<GibsLayerMode>('ndvi');
   const [gibsFrameIndex, setGibsFrameIndex] = useState(11);
+  const [gibsBeforeIndex, setGibsBeforeIndex] = useState(0);
+  const [gibsSwipeEnabled, setGibsSwipeEnabled] = useState(false);
+  const [gibsSplitPct, setGibsSplitPct] = useState(50);
   const [gibsPlaying, setGibsPlaying] = useState(false);
+  const [exportingGibsCard, setExportingGibsCard] = useState(false);
 
   const gibsFrames = useMemo(
     () => buildGibsMonthlyFrames(gibsMode, 12),
@@ -279,20 +294,34 @@ export function AtlasPage() {
 
   useEffect(() => {
     setGibsFrameIndex(Math.max(0, gibsFrames.length - 1));
+    setGibsBeforeIndex(0);
   }, [gibsFrames.length, gibsMode]);
 
   useEffect(() => {
-    if (!layers.satelliteImagery || !gibsPlaying || gibsFrames.length < 2) return;
+    if (!layers.satelliteImagery || !gibsPlaying || gibsSwipeEnabled || gibsFrames.length < 2) return;
     const id = globalThis.setInterval(() => {
       setGibsFrameIndex((prev) => (prev + 1) % gibsFrames.length);
     }, 1400);
     return () => globalThis.clearInterval(id);
-  }, [gibsFrames.length, gibsPlaying, layers.satelliteImagery]);
+  }, [gibsFrames.length, gibsPlaying, gibsSwipeEnabled, layers.satelliteImagery]);
 
   const activeGibsFrame =
     layers.satelliteImagery && gibsFrames.length > 0
       ? gibsFrames[Math.min(gibsFrameIndex, gibsFrames.length - 1)]
       : null;
+
+  const beforeGibsFrame =
+    layers.satelliteImagery && gibsFrames.length > 0
+      ? gibsFrames[Math.min(gibsBeforeIndex, gibsFrames.length - 1)]
+      : null;
+
+  const activeChoroplethSpec = useMemo(
+    () =>
+      choroplethMetric
+        ? RANKING_METRICS.find((m) => m.id === choroplethMetric) ?? null
+        : null,
+    [choroplethMetric],
+  );
 
   const activeLayerCount = useMemo(
     () => Object.values(layers).filter(Boolean).length,
@@ -528,6 +557,24 @@ export function AtlasPage() {
         onCenterChange={handleCenterChange}
       />
 
+      {/* Synchronized Before/After NASA GIBS Satellite Swipe Comparison Overlay */}
+      {layers.satelliteImagery &&
+        gibsSwipeEnabled &&
+        beforeGibsFrame &&
+        activeGibsFrame && (
+          <GibsSwipeOverlay
+            mode={gibsMode}
+            beforeDate={beforeGibsFrame.date}
+            beforeLabel={isRtl ? beforeGibsFrame.labelAr : beforeGibsFrame.labelEn}
+            afterLabel={isRtl ? activeGibsFrame.labelAr : activeGibsFrame.labelEn}
+            lat={mapView.lat}
+            lon={mapView.lon}
+            zoom={mapView.zoom}
+            splitPct={gibsSplitPct}
+            onSplitChange={setGibsSplitPct}
+          />
+        )}
+
       {/* Minimal Floating Top-Start Corner Chrome (leaves map center completely unobstructed) */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-start p-3 sm:p-4">
         <div className="pointer-events-auto relative flex items-center gap-2">
@@ -634,12 +681,43 @@ export function AtlasPage() {
       </div>
 
       {/* Floating Active-Layers Map Legend (bottom-start corner) */}
-      <div className="pointer-events-none absolute bottom-20 start-3 z-20 hidden sm:block">
+      <div className="pointer-events-none absolute bottom-20 start-3 z-20 hidden flex-col items-start gap-2 sm:flex">
+        {activeChoroplethSpec && (
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-lg border border-border/90 bg-card/92 px-3 py-1.5 text-[11px] shadow-md backdrop-blur-xl">
+            <span className="font-semibold text-foreground">
+              {isRtl ? activeChoroplethSpec.shortAr : activeChoroplethSpec.shortEn}
+            </span>
+            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+              <span>{isRtl ? 'أقل' : 'Low'}</span>
+              <span
+                className="h-2 w-20 rounded-full border border-black/10"
+                style={{
+                  background: `linear-gradient(to right, ${activeChoroplethSpec.palette[0]}, ${activeChoroplethSpec.palette[1]}, ${activeChoroplethSpec.palette[2]})`,
+                }}
+              />
+              <span>{isRtl ? 'أعلى' : 'High'}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setChoroplethOverlay(null, {})}
+              title={isRtl ? 'إزالة تلوين الخريطة' : 'Clear heatmap'}
+              aria-label={isRtl ? 'إزالة تلوين الخريطة' : 'Clear heatmap'}
+              className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-rose-500 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <MapLegendBadge />
       </div>
 
-      {/* Optional In-Browser Prayer Reminder Watcher & Toast */}
+      {/* Optional In-Browser Prayer Reminder & Tracked Aircraft/Vessel Alert Watchers */}
       <PrayerReminderWatcher language={language} />
+      <TrackedFleetWatcher
+        aircraft={aircraftQuery.data ?? []}
+        vessels={mergedVessels}
+        language={language}
+      />
 
       {/* Floating Bottom Mini Radio Player + Proximity Alert + Measure Bar + GIBS / Radar Player + Offline Badge + Quiet Hint + Toolbar Dock */}
       <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex flex-col items-center gap-2 px-3">
@@ -659,8 +737,44 @@ export function AtlasPage() {
               setGibsPlaying(false);
               setGibsFrameIndex(idx);
             }}
+            swipeEnabled={gibsSwipeEnabled}
+            onToggleSwipe={() => {
+              setGibsPlaying(false);
+              setGibsSwipeEnabled((p) => !p);
+            }}
+            beforeIndex={gibsBeforeIndex}
+            onBeforeIndexChange={setGibsBeforeIndex}
+            exportingComparison={exportingGibsCard}
+            onExportComparison={async () => {
+              if (!beforeGibsFrame || !activeGibsFrame) return;
+              setExportingGibsCard(true);
+              try {
+                const resolvedTheme: 'dark' | 'light' =
+                  theme === 'system'
+                    ? document.documentElement.classList.contains('dark')
+                      ? 'dark'
+                      : 'light'
+                    : theme;
+                await exportGibsSwipeCardPng({
+                  language,
+                  mode: gibsMode,
+                  beforeDate: beforeGibsFrame.date,
+                  afterDate: activeGibsFrame.date,
+                  beforeLabel: isRtl ? beforeGibsFrame.labelAr : beforeGibsFrame.labelEn,
+                  afterLabel: isRtl ? activeGibsFrame.labelAr : activeGibsFrame.labelEn,
+                  country: selectedCountry ?? null,
+                  centerLat: mapView.lat,
+                  centerLon: mapView.lon,
+                  zoom: mapView.zoom,
+                  theme: resolvedTheme,
+                });
+              } finally {
+                setExportingGibsCard(false);
+              }
+            }}
             onClose={() => {
               setGibsPlaying(false);
+              setGibsSwipeEnabled(false);
               toggleLayer('satelliteImagery');
             }}
           />
@@ -749,6 +863,13 @@ export function AtlasPage() {
             label={s.dock.compare}
           />
           <DockButton
+            active={Boolean(choroplethMetric)}
+            accentClassName="text-emerald-400"
+            onClick={openRankings}
+            icon={<BarChart3 className="h-4 w-4" />}
+            label={isRtl ? 'الإحصائيات' : 'Rankings'}
+          />
+          <DockButton
             active={activePanel === 'sources'}
             onClick={() => togglePanel('sources')}
             icon={<Database className="h-4 w-4" />}
@@ -799,6 +920,16 @@ export function AtlasPage() {
 
       {/* Side-by-Side ECharts Country Comparison Modal */}
       <CountryCompareModal countries={countriesQuery.data ?? []} />
+
+      {/* Global Statistics, Rankings & Choropleth Heatmap Modal */}
+      <RankingsModal
+        countries={countriesQuery.data ?? []}
+        airports={airportsQuery.data ?? []}
+        ports={portsQuery.data ?? []}
+        powerPlants={powerPlantsQuery.data ?? []}
+        heritageSites={heritageQuery.data ?? []}
+        aircraft={aircraftQuery.data ?? []}
+      />
     </div>
   );
 }

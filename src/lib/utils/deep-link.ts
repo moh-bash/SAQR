@@ -2,6 +2,7 @@ import type {AtlasLayerId, InspectorPanelTab, MapProjectionMode} from '@/types/a
 
 const VALID_TABS = new Set<InspectorPanelTab>([
   'info',
+  'weather',
   'prayer',
   'onthisday',
   'travel',

@@ -29,6 +29,12 @@ import {
   fetchPublicHolidays,
 } from '@/services/adapters/travel.adapter';
 import {fetchDigitrafficVessels} from '@/services/adapters/vessels.service';
+import {fetchCountryPhotos} from '@/services/adapters/country-photos.adapter';
+import {
+  fetchCountryFoundingYears,
+  fetchGlobalWorldBankRanking,
+  type BulkWbIndicatorKey,
+} from '@/services/adapters/rankings.adapter';
 import {fetchCountryWeatherAndAqi} from '@/services/adapters/weather.adapter';
 import {fetchCountryWikidataProfile} from '@/services/adapters/wikidata.adapter';
 import {fetchGlobalWindAndDustGrid} from '@/services/adapters/wind.adapter';
@@ -405,6 +411,36 @@ export function useOnThisDayQuery(country: CountryProfile | null, language: Lang
       ),
     enabled: Boolean(country?.cca2),
     staleTime: 6 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryPhotosQuery(country: CountryProfile | null) {
+  return useQuery({
+    queryKey: ['atlas', 'country-photos', country?.cca2],
+    queryFn: ({signal}) => fetchCountryPhotos(country!.nameCommon, country!.capital[0], signal),
+    enabled: Boolean(country?.cca2),
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useBulkRankingQuery(key: BulkWbIndicatorKey | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'bulk-ranking', key],
+    queryFn: ({signal}) => fetchGlobalWorldBankRanking(key!, signal),
+    enabled: Boolean(enabled && key),
+    staleTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryFoundingYearsQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'country-founding-years'],
+    queryFn: ({signal}) => fetchCountryFoundingYears(signal),
+    enabled,
+    staleTime: 24 * 60 * 60 * 1000,
     retry: 1,
   });
 }

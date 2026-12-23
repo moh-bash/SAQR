@@ -5,6 +5,7 @@ import {
   Clock,
   CloudFog,
   Crosshair,
+  Download,
   ExternalLink,
   MoonStar,
   RotateCcw,
@@ -19,9 +20,11 @@ import {
   getBrowserUtcOffsetMinutes,
   parseUtcOffsetMinutes,
 } from '@/lib/geo/timezone';
+import {exportTimezoneCardPng} from '@/lib/utils/export-country';
 import {computeCityPrayerTimes} from '@/services/adapters/prayer.adapter';
 import {useAtlasStore} from '@/store/useAtlasStore';
 import {useFavoritesStore} from '@/store/useFavoritesStore';
+import {usePreferencesStore} from '@/store/usePreferencesStore';
 import type {CountryProfile} from '@/types/atlas';
 
 export function CountryAlertStrip({
@@ -113,7 +116,9 @@ export function TimezoneCompareCard({
   const isRtl = language === 'ar';
   const homeIso2 = useFavoritesStore((s) => s.homeCountryIso2);
   const setHomeCountryIso2 = useFavoritesStore((s) => s.setHomeCountryIso2);
+  const theme = usePreferencesStore((s) => s.theme);
   const [hourShift, setHourShift] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -167,9 +172,65 @@ export function TimezoneCompareCard({
           <ArrowLeftRight className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
           <span>{isRtl ? 'مقارنة فرق التوقيت' : 'Timezone Comparison'}</span>
         </div>
-        <span className="font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300 tabular-nums">
-          {diffLabel}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300 tabular-nums">
+            {diffLabel}
+          </span>
+          <button
+            type="button"
+            disabled={exporting}
+            title={isRtl ? 'تنزيل صورة مقارنة التوقيت' : 'Download timezone comparison PNG'}
+            aria-label={isRtl ? 'تنزيل صورة مقارنة التوقيت' : 'Download timezone comparison PNG'}
+            onClick={async () => {
+              setExporting(true);
+              try {
+                const resolvedTheme: 'dark' | 'light' =
+                  theme === 'system'
+                    ? document.documentElement.classList.contains('dark')
+                      ? 'dark'
+                      : 'light'
+                    : theme;
+                await exportTimezoneCardPng({
+                  language,
+                  homeLabel: homeCountry
+                    ? isRtl
+                      ? homeCountry.nameArabic
+                      : homeCountry.nameCommon
+                    : isRtl
+                      ? 'توقيتك المحلي'
+                      : 'Your Time',
+                  homeClock: formatClockAtOffset(shiftedDate, homeOffset, isRtl),
+                  homeUtcOffset: formatUtcOffsetLabel(homeOffset),
+                  targetLabel: targetCity
+                    ? isRtl && targetCity.nameAr
+                      ? targetCity.nameAr
+                      : targetCity.nameEn
+                    : isRtl
+                      ? targetCountry.nameArabic
+                      : targetCountry.nameCommon,
+                  targetClock: formatClockAtOffset(shiftedDate, targetOffset, isRtl, {
+                    includeDayDiffFrom: homeOffset,
+                  }),
+                  targetUtcOffset: formatUtcOffsetLabel(targetOffset),
+                  diffLabel,
+                  syncedPrayers: syncedPrayers
+                    ? (['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as const).map((k) => ({
+                        label: prayerLabels[k],
+                        targetTime: formatClockAtOffset(syncedPrayers[k], targetOffset, isRtl),
+                        homeTime: formatClockAtOffset(syncedPrayers[k], homeOffset, isRtl),
+                      }))
+                    : undefined,
+                  theme: resolvedTheme,
+                });
+              } finally {
+                setExporting(false);
+              }
+            }}
+            className="flex h-6 w-6 items-center justify-center rounded-md text-sky-700 transition-colors hover:bg-sky-500/15 dark:text-sky-300 cursor-pointer disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       {/* Reference Home Country Selector */}

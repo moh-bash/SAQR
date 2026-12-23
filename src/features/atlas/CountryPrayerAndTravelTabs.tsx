@@ -1,9 +1,11 @@
 import {
   Calendar,
+  ChevronDown,
   Clock,
   Coins,
   Compass,
   Crosshair,
+  Download,
   ExternalLink,
   History,
   MapPin,
@@ -28,6 +30,7 @@ import {
   computeDistanceToMakkahKm,
   computeQiblaBearing,
 } from '@/lib/geo/qibla';
+import {exportPrayerCardPng} from '@/lib/utils/export-country';
 import {
   computeCityPrayerTimes,
   getCitiesForCountry,
@@ -35,6 +38,7 @@ import {
 } from '@/services/adapters/prayer.adapter';
 import {useAtlasStore} from '@/store/useAtlasStore';
 import {useFavoritesStore} from '@/store/useFavoritesStore';
+import {usePreferencesStore} from '@/store/usePreferencesStore';
 import type {CountryCity, CountryProfile} from '@/types/atlas';
 
 function formatTimeInOffset(date: Date, timezoneLabel: string | undefined, isRtl: boolean): string {
@@ -90,9 +94,12 @@ export function CountryPrayerTab({
   const requestFlyTo = useAtlasStore((s) => s.requestFlyTo);
   const favoriteCities = useFavoritesStore((s) => s.favoriteCities);
   const toggleFavoriteCity = useFavoritesStore((s) => s.toggleFavoriteCity);
+  const theme = usePreferencesStore((s) => s.theme);
   const citiesQuery = useWorldCitiesQuery(true);
   const [citySearch, setCitySearch] = useState('');
   const [selectedCityId, setSelectedCityId] = useState<string | null>(null);
+  const [citiesOpen, setCitiesOpen] = useState(false);
+  const [downloadingCard, setDownloadingCard] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -248,6 +255,58 @@ export function CountryPrayerTab({
                 variant="ghost"
                 size="sm"
                 className="h-6 px-2 text-[11px]"
+                disabled={downloadingCard}
+                onClick={async () => {
+                  setDownloadingCard(true);
+                  try {
+                    const resolvedTheme: 'dark' | 'light' =
+                      theme === 'system'
+                        ? document.documentElement.classList.contains('dark')
+                          ? 'dark'
+                          : 'light'
+                        : theme;
+                    const qDeg = computeQiblaBearing(activeCity.lat, activeCity.lon);
+                    const qDist = computeDistanceToMakkahKm(activeCity.lat, activeCity.lon);
+                    await exportPrayerCardPng({
+                      cityName: isRtl && activeCity.nameAr ? activeCity.nameAr : activeCity.nameEn,
+                      countryName: isRtl ? country.nameArabic : country.nameCommon,
+                      flagPng: country.flagPng,
+                      language,
+                      methodLabel: isRtl ? prayerTimes.methodLabelAr : prayerTimes.methodLabelEn,
+                      timezoneLabel: tzLabel ?? 'UTC',
+                      dateLabel: now.toLocaleDateString(isRtl ? 'ar-EG' : 'en-US', {
+                        weekday: 'long',
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric',
+                      }),
+                      nextPrayerKey: prayerTimes.nextPrayer,
+                      times: {
+                        fajr: formatTimeInOffset(prayerTimes.fajr, tzLabel, isRtl),
+                        sunrise: formatTimeInOffset(prayerTimes.sunrise, tzLabel, isRtl),
+                        dhuhr: formatTimeInOffset(prayerTimes.dhuhr, tzLabel, isRtl),
+                        asr: formatTimeInOffset(prayerTimes.asr, tzLabel, isRtl),
+                        maghrib: formatTimeInOffset(prayerTimes.maghrib, tzLabel, isRtl),
+                        isha: formatTimeInOffset(prayerTimes.isha, tzLabel, isRtl),
+                      },
+                      qiblaDeg: qDeg,
+                      qiblaCardinal: bearingToCardinal(qDeg, language),
+                      distanceToMakkahKm: qDist,
+                      theme: resolvedTheme,
+                    });
+                  } finally {
+                    setDownloadingCard(false);
+                  }
+                }}
+                title={isRtl ? 'تنزيل صورة أوقات الصلاة' : 'Download prayer card PNG'}
+              >
+                <Download className="h-3 w-3" />
+                {isRtl ? 'صورة' : 'PNG'}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-[11px]"
                 onClick={() => requestFlyTo(activeCity.lon, activeCity.lat, 8.5)}
               >
                 <Crosshair className="h-3 w-3" />
@@ -324,98 +383,140 @@ export function CountryPrayerTab({
         );
       })()}
 
-      {/* Search cities / regions in this country */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-semibold text-foreground">
-            {isRtl ? 'مناطق ومدن الدولة' : 'Cities & Regions'}
-          </span>
-          <span className="font-mono text-[10px] text-muted-foreground">
-            {citiesQuery.isLoading
-              ? isRtl
-                ? 'جارٍ التحميل…'
-                : 'Loading…'
-              : isRtl
-                ? `${countryCities.length} منطقة`
-                : `${countryCities.length} cities`}
-          </span>
-        </div>
+      {/* Collapsible Cities & Regions Accordion */}
+      <section className="overflow-hidden rounded-xl border border-border/80 bg-card/55">
+        <button
+          type="button"
+          onClick={() => setCitiesOpen((p) => !p)}
+          aria-expanded={citiesOpen}
+          className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-xs transition-colors hover:bg-accent/55 cursor-pointer"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
+            <span className="font-semibold text-foreground">
+              {isRtl ? 'مناطق ومدن الدولة' : 'Cities & Regions'}
+            </span>
+            {activeCity && (
+              <span className="truncate text-[11px] text-muted-foreground">
+                · {isRtl && activeCity.nameAr ? activeCity.nameAr : activeCity.nameEn}
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+              {citiesQuery.isLoading
+                ? '…'
+                : isRtl
+                  ? `${countryCities.length} منطقة`
+                  : `${countryCities.length}`}
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${
+                citiesOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </div>
+        </button>
 
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            value={citySearch}
-            onChange={(e) => setCitySearch(e.target.value)}
-            placeholder={
-              isRtl ? 'ابحث باسم المدينة أو المحافظة (مثلاً: حلب، حمص)…' : 'Filter city or region…'
-            }
-            className="h-8 ps-8 text-xs"
-          />
-        </div>
+        {citiesOpen && (
+          <div className="space-y-2 border-t border-border/70 p-3">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                value={citySearch}
+                onChange={(e) => setCitySearch(e.target.value)}
+                placeholder={
+                  isRtl
+                    ? 'ابحث باسم المدينة أو المحافظة (مثلاً: حلب، حمص)…'
+                    : 'Filter city or region…'
+                }
+                className="h-8 ps-8 text-xs"
+              />
+            </div>
 
-        <ul className="saqr-scroll max-h-60 space-y-1 overflow-y-auto pe-1">
-          {filteredCities.map((city) => {
-            const times = computeCityPrayerTimes(city.lat, city.lon, country.cca2, now);
-            const selected = activeCity?.id === city.id;
-            const pinned = favoriteCities.some((c) => c.id === city.id);
-            return (
-              <li
-                key={city.id}
-                className={`flex items-center gap-1 rounded-md border px-2 py-1.5 text-xs transition-colors ${
-                  selected
-                    ? 'border-emerald-400/70 bg-emerald-500/10 text-foreground'
-                    : 'border-border bg-background/45 text-foreground hover:bg-accent/60'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCityId(city.id);
-                    requestFlyTo(city.lon, city.lat, 7.6);
-                  }}
-                  className="flex min-w-0 flex-1 items-center justify-between gap-2 text-start cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 truncate font-medium">
-                      <MapPin
-                        className={`h-3 w-3 shrink-0 ${
-                          selected ? 'text-emerald-400' : 'text-muted-foreground'
-                        }`}
-                      />
-                      <span className="truncate">{cityDisplayName(city)}</span>
-                    </p>
-                    {city.region && (
-                      <p className="truncate ps-4 text-[10px] text-muted-foreground">
-                        {city.region}
-                      </p>
-                    )}
-                  </div>
-                  <div className="shrink-0 text-end font-mono text-[10px] tabular-nums" dir="ltr">
-                    <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      {labels[times.nextPrayer]} {formatTimeInOffset(times.nextPrayerTime, tzLabel, isRtl)}
-                    </p>
-                    <p className="text-muted-foreground">
-                      {isRtl ? 'مغرب' : 'Mgh'} {formatTimeInOffset(times.maghrib, tzLabel, isRtl)}
-                    </p>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleFavoriteCity(city, country)}
-                  title={pinned ? (isRtl ? 'إزالة من المفضلة' : 'Unpin city') : (isRtl ? 'حفظ المدينة' : 'Pin city')}
-                  aria-label={pinned ? (isRtl ? 'إزالة من المفضلة' : 'Unpin city') : (isRtl ? 'حفظ المدينة' : 'Pin city')}
-                  className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-amber-500 cursor-pointer"
-                >
-                  <Star className={`h-3.5 w-3.5 ${pinned ? 'fill-amber-400 text-amber-500' : ''}`} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+            <ul className="saqr-scroll max-h-56 space-y-1 overflow-y-auto pe-1">
+              {filteredCities.map((city) => {
+                const times = computeCityPrayerTimes(city.lat, city.lon, country.cca2, now);
+                const selected = activeCity?.id === city.id;
+                const pinned = favoriteCities.some((c) => c.id === city.id);
+                return (
+                  <li
+                    key={city.id}
+                    className={`flex items-center gap-1 rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                      selected
+                        ? 'border-emerald-400/70 bg-emerald-500/10 text-foreground'
+                        : 'border-border bg-background/45 text-foreground hover:bg-accent/60'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCityId(city.id);
+                        setCitiesOpen(false);
+                        requestFlyTo(city.lon, city.lat, 7.6);
+                      }}
+                      className="flex min-w-0 flex-1 items-center justify-between gap-2 text-start cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 truncate font-medium">
+                          <MapPin
+                            className={`h-3 w-3 shrink-0 ${
+                              selected ? 'text-emerald-400' : 'text-muted-foreground'
+                            }`}
+                          />
+                          <span className="truncate">{cityDisplayName(city)}</span>
+                        </p>
+                        {city.region && (
+                          <p className="truncate ps-4 text-[10px] text-muted-foreground">
+                            {city.region}
+                          </p>
+                        )}
+                      </div>
+                      <div className="shrink-0 text-end font-mono text-[10px] tabular-nums" dir="ltr">
+                        <p className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          {labels[times.nextPrayer]} {formatTimeInOffset(times.nextPrayerTime, tzLabel, isRtl)}
+                        </p>
+                        <p className="text-muted-foreground">
+                          {isRtl ? 'مغرب' : 'Mgh'} {formatTimeInOffset(times.maghrib, tzLabel, isRtl)}
+                        </p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleFavoriteCity(city, country)}
+                      title={
+                        pinned
+                          ? isRtl
+                            ? 'إزالة من المفضلة'
+                            : 'Unpin city'
+                          : isRtl
+                            ? 'حفظ المدينة'
+                            : 'Pin city'
+                      }
+                      aria-label={
+                        pinned
+                          ? isRtl
+                            ? 'إزالة من المفضلة'
+                            : 'Unpin city'
+                          : isRtl
+                            ? 'حفظ المدينة'
+                            : 'Pin city'
+                      }
+                      className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-amber-500 cursor-pointer"
+                    >
+                      <Star className={`h-3.5 w-3.5 ${pinned ? 'fill-amber-400 text-amber-500' : ''}`} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </section>
 
       {/* Dual Timezone & Synchronized Prayer Schedule */}
       {allCountries.length > 0 && (

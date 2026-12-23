@@ -1,4 +1,4 @@
-import {Clock, Coins, MapPin, MoonStar, Star, Trash2, X} from 'lucide-react';
+import {Clock, Coins, MapPin, MoonStar, Plane, Ship, Star, Trash2, X} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {useExchangeRatesQuery} from '@/hooks/useAtlasData';
 import {formatClockAtOffset, getBrowserUtcOffsetMinutes, parseUtcOffsetMinutes} from '@/lib/geo/timezone';
@@ -92,8 +92,12 @@ export function FavoritesPopover({language}: {language: 'en' | 'ar'}) {
 
   const favoriteCountries = useFavoritesStore((s) => s.favoriteCountries);
   const favoriteCities = useFavoritesStore((s) => s.favoriteCities);
+  const trackedAircraft = useFavoritesStore((s) => s.trackedAircraft);
+  const trackedVessels = useFavoritesStore((s) => s.trackedVessels);
   const removeFavoriteCountry = useFavoritesStore((s) => s.removeFavoriteCountry);
   const removeFavoriteCity = useFavoritesStore((s) => s.removeFavoriteCity);
+  const removeTrackedAircraft = useFavoritesStore((s) => s.removeTrackedAircraft);
+  const removeTrackedVessel = useFavoritesStore((s) => s.removeTrackedVessel);
 
   const selectCountry = useAtlasStore((s) => s.selectCountry);
   const requestFlyTo = useAtlasStore((s) => s.requestFlyTo);
@@ -105,7 +109,11 @@ export function FavoritesPopover({language}: {language: 'en' | 'ar'}) {
     return () => globalThis.clearInterval(id);
   }, [open]);
 
-  const totalCount = favoriteCountries.length + favoriteCities.length;
+  const totalCount =
+    favoriteCountries.length +
+    favoriteCities.length +
+    trackedAircraft.length +
+    trackedVessels.length;
 
   return (
     <div className="relative">
@@ -237,6 +245,91 @@ export function FavoritesPopover({language}: {language: 'en' | 'ar'}) {
                       </li>
                     );
                   })}
+                </ul>
+              </div>
+            )}
+
+            {(trackedAircraft.length > 0 || trackedVessels.length > 0) && (
+              <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  {isRtl ? 'تنبيهات الطائرات والسفن' : 'Tracked Flights & Vessels'} (
+                  {trackedAircraft.length + trackedVessels.length})
+                </p>
+                <ul className="space-y-1.5">
+                  {trackedAircraft.map((ac) => (
+                    <li
+                      key={ac.hex}
+                      className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-2 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          requestFlyTo(ac.lastLon, ac.lastLat, 7.2);
+                          setOpen(false);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-start cursor-pointer"
+                      >
+                        <Plane className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <div className="min-w-0">
+                          <p dir="ltr" className="truncate font-mono font-semibold text-foreground">
+                            {ac.callsign}
+                          </p>
+                          <p className="truncate text-[10px] text-muted-foreground">
+                            {ac.alertZoneLabel
+                              ? isRtl
+                                ? `تنبيه هبوط + نطاق ${ac.alertZoneLabel}`
+                                : `Landing + ${ac.alertZoneLabel}`
+                              : isRtl
+                                ? 'تنبيه عند الهبوط'
+                                : 'Landing alert'}
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeTrackedAircraft(ac.hex)}
+                        aria-label={isRtl ? 'إلغاء تتبع الطائرة' : 'Unpin aircraft'}
+                        className="rounded p-1 text-muted-foreground hover:text-rose-500 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </li>
+                  ))}
+                  {trackedVessels.map((v) => (
+                    <li
+                      key={v.mmsi}
+                      className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.06] px-2.5 py-2 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          requestFlyTo(v.lastLon, v.lastLat, 8.2);
+                          setOpen(false);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-start cursor-pointer"
+                      >
+                        <Ship className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-foreground">{v.name}</p>
+                          <p className="truncate text-[10px] text-muted-foreground">
+                            {v.alertZoneLabel
+                              ? isRtl
+                                ? `تنبيه عند دخول ${v.alertZoneLabel}`
+                                : `Zone: ${v.alertZoneLabel}`
+                              : `MMSI ${v.mmsi}`}
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeTrackedVessel(v.mmsi)}
+                        aria-label={isRtl ? 'إلغاء تتبع السفينة' : 'Unpin vessel'}
+                        className="rounded p-1 text-muted-foreground hover:text-rose-500 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </li>
+                  ))}
                 </ul>
               </div>
             )}

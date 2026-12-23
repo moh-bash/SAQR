@@ -542,6 +542,8 @@ export function AtlasMapCanvas({
   const measureMode = useAtlasStore((state) => state.measureMode);
   const measurePoints = useAtlasStore((state) => state.measurePoints);
   const addMeasurePoint = useAtlasStore((state) => state.addMeasurePoint);
+  const choroplethMetric = useAtlasStore((state) => state.choroplethMetric);
+  const choroplethColorsByCcn3 = useAtlasStore((state) => state.choroplethColorsByCcn3);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -2203,28 +2205,36 @@ export function AtlasMapCanvas({
     const lineSource = map.getSource(MEASURE_LINE_SOURCE_ID) as GeoJSONSource | undefined;
     const ptsSource = map.getSource(MEASURE_POINTS_SOURCE_ID) as GeoJSONSource | undefined;
 
+    const stopLetters = 'ABCDEFGHIJ';
     if (ptsSource) {
       ptsSource.setData({
         type: 'FeatureCollection',
         features: measurePoints.map((coord, idx) => ({
           type: 'Feature',
-          properties: {label: idx === 0 ? 'A' : 'B'},
+          properties: {label: stopLetters[idx] ?? String(idx + 1)},
           geometry: {type: 'Point', coordinates: coord},
         })),
       });
     }
     if (lineSource) {
-      const segments =
-        measurePoints.length === 2
-          ? buildMeasureLineSegments(measurePoints[0], measurePoints[1], 72)
-          : [];
+      const features: Array<{
+        type: 'Feature';
+        properties: Record<string, never>;
+        geometry: {type: 'LineString'; coordinates: Array<[number, number]>};
+      }> = [];
+      for (let i = 1; i < measurePoints.length; i++) {
+        const segments = buildMeasureLineSegments(measurePoints[i - 1], measurePoints[i], 64);
+        for (const coords of segments) {
+          features.push({
+            type: 'Feature',
+            properties: {},
+            geometry: {type: 'LineString', coordinates: coords},
+          });
+        }
+      }
       lineSource.setData({
         type: 'FeatureCollection',
-        features: segments.map((coords) => ({
-          type: 'Feature',
-          properties: {},
-          geometry: {type: 'LineString', coordinates: coords},
-        })),
+        features,
       });
     }
     map.getCanvas().style.cursor = measureMode ? 'crosshair' : '';
@@ -2328,6 +2338,52 @@ export function AtlasMapCanvas({
     map.setFilter(COUNTRIES_FILL_LAYER, filterExpr as never);
     map.setFilter(COUNTRIES_LINE_LAYER, filterExpr as never);
   }, [regionCcn3Set, styleRevision]);
+
+  // Dynamic Choropleth Heatmap country coloring (from Global Rankings Modal)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current || !map.getLayer(COUNTRIES_FILL_LAYER)) return;
+    const defaultFill = isDark ? '#141923' : '#d8e2ee';
+    const entries = Object.entries(choroplethColorsByCcn3);
+    if (!choroplethMetric || entries.length === 0) {
+      map.setPaintProperty(COUNTRIES_FILL_LAYER, 'fill-color', [
+        'case',
+        ['boolean', ['feature-state', 'selected'], false],
+        '#3b82f6',
+        ['boolean', ['feature-state', 'hover'], false],
+        '#22d3ee',
+        defaultFill,
+      ]);
+      map.setPaintProperty(COUNTRIES_FILL_LAYER, 'fill-opacity', [
+        'case',
+        ['boolean', ['feature-state', 'selected'], false],
+        0.34,
+        ['boolean', ['feature-state', 'hover'], false],
+        0.22,
+        isDark ? 0.3 : 0.18,
+      ]);
+      return;
+    }
+
+    const matchPairs: unknown[] = [];
+    for (const [ccn3, hex] of entries) {
+      matchPairs.push(ccn3, hex);
+    }
+    map.setPaintProperty(COUNTRIES_FILL_LAYER, 'fill-color', [
+      'case',
+      ['boolean', ['feature-state', 'selected'], false],
+      '#3b82f6',
+      ['match', ['get', 'id'], ...matchPairs, defaultFill],
+    ] as never);
+    map.setPaintProperty(COUNTRIES_FILL_LAYER, 'fill-opacity', [
+      'case',
+      ['boolean', ['feature-state', 'selected'], false],
+      0.78,
+      ['boolean', ['feature-state', 'hover'], false],
+      0.74,
+      0.62,
+    ]);
+  }, [choroplethColorsByCcn3, choroplethMetric, isDark, styleRevision]);
 
   // Handle imperative flyTo requests (search, reset, neighbor click, corridor hub)
   useEffect(() => {

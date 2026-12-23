@@ -86,6 +86,39 @@ export function formatFlightDuration(totalMinutes: number, isRtl: boolean): stri
   return isRtl ? `${hours} س ${mins} د` : `${hours}h ${mins}m`;
 }
 
+export interface MultiStopRouteResult {
+  legs: FlightMeasureResult[];
+  totalDistanceKm: number;
+  totalDistanceNm: number;
+  totalDistanceMi: number;
+  totalFlightMinutes: number;
+}
+
+export function computeMultiStopRoute(points: Array<[number, number]>): MultiStopRouteResult {
+  const legs: FlightMeasureResult[] = [];
+  let totalDistanceKm = 0;
+  let totalDistanceNm = 0;
+  let totalDistanceMi = 0;
+  let totalFlightMinutes = 0;
+
+  for (let i = 1; i < points.length; i++) {
+    const leg = computeFlightMeasure(points[i - 1], points[i]);
+    legs.push(leg);
+    totalDistanceKm += leg.distanceKm;
+    totalDistanceNm += leg.distanceNm;
+    totalDistanceMi += leg.distanceMi;
+    totalFlightMinutes += leg.flightMinutes;
+  }
+
+  return {
+    legs,
+    totalDistanceKm,
+    totalDistanceNm,
+    totalDistanceMi,
+    totalFlightMinutes,
+  };
+}
+
 /**
  * Generates spherical great-circle line segments between two [lon, lat] points,
  * splitting cleanly across the antimeridian (±180°) so MapLibre never draws horizontal stripes.

@@ -4,6 +4,7 @@ import type {
   AirportFeature,
   AtlasLayerId,
   BiodiversitySighting,
+  ChoroplethMetricId,
   EarthquakeEvent,
   HeritageSite,
   InspectorPanelTab,
@@ -73,6 +74,9 @@ interface AtlasState {
   compareIsoA: string | null;
   compareIsoB: string | null;
   compareIsoC: string | null;
+  rankingsOpen: boolean;
+  choroplethMetric: ChoroplethMetricId | null;
+  choroplethColorsByCcn3: Record<string, string>;
   measureMode: boolean;
   measurePoints: Array<[number, number]>;
   playingStation: RadioStation | null;
@@ -118,9 +122,14 @@ interface AtlasState {
   setCompareIsoA: (iso: string | null) => void;
   setCompareIsoB: (iso: string | null) => void;
   setCompareIsoC: (iso: string | null) => void;
+  openRankings: () => void;
+  closeRankings: () => void;
+  setChoroplethOverlay: (metric: ChoroplethMetricId | null, colorsByCcn3?: Record<string, string>) => void;
   toggleMeasureMode: () => void;
   setMeasureMode: (enabled: boolean) => void;
   addMeasurePoint: (coord: [number, number]) => void;
+  undoLastMeasurePoint: () => void;
+  removeMeasurePoint: (index: number) => void;
   swapMeasurePoints: () => void;
   clearMeasurePoints: () => void;
   playStation: (station: RadioStation) => void;
@@ -196,6 +205,9 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
   compareIsoA: 'EG',
   compareIsoB: 'SA',
   compareIsoC: null,
+  rankingsOpen: false,
+  choroplethMetric: null,
+  choroplethColorsByCcn3: {},
   measureMode: false,
   measurePoints: [],
   playingStation: null,
@@ -313,6 +325,14 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
   setCompareIsoB: (compareIsoB) => set({compareIsoB}),
   setCompareIsoC: (compareIsoC) => set({compareIsoC}),
 
+  openRankings: () => set({rankingsOpen: true}),
+  closeRankings: () => set({rankingsOpen: false}),
+  setChoroplethOverlay: (choroplethMetric, colorsByCcn3) =>
+    set({
+      choroplethMetric,
+      choroplethColorsByCcn3: choroplethMetric ? (colorsByCcn3 ?? {}) : {},
+    }),
+
   toggleMeasureMode: () =>
     set((state) => ({
       measureMode: !state.measureMode,
@@ -326,12 +346,22 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
   addMeasurePoint: (coord) =>
     set((state) => ({
       measurePoints:
-        state.measurePoints.length >= 2 ? [coord] : [...state.measurePoints, coord],
+        state.measurePoints.length >= 10
+          ? [...state.measurePoints.slice(0, 9), coord]
+          : [...state.measurePoints, coord],
+    })),
+  undoLastMeasurePoint: () =>
+    set((state) => ({
+      measurePoints: state.measurePoints.slice(0, -1),
+    })),
+  removeMeasurePoint: (index) =>
+    set((state) => ({
+      measurePoints: state.measurePoints.filter((_, i) => i !== index),
     })),
   swapMeasurePoints: () =>
     set((state) =>
-      state.measurePoints.length === 2
-        ? {measurePoints: [state.measurePoints[1], state.measurePoints[0]]}
+      state.measurePoints.length >= 2
+        ? {measurePoints: [...state.measurePoints].reverse()}
         : state,
     ),
   clearMeasurePoints: () => set({measurePoints: []}),
