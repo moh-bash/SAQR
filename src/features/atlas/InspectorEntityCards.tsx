@@ -282,68 +282,140 @@ export function CountryNewsTab({
       {loading && (
         <div className="space-y-3 py-1">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="space-y-2 border-b border-border/60 pb-3">
-              <div className="h-4 w-4/5 animate-pulse rounded bg-muted" />
-              <div className="h-3 w-full animate-pulse rounded bg-muted" />
-              <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+            <div key={i} className="flex gap-3 border-b border-border/60 pb-3">
+              <div className="h-16 w-20 shrink-0 animate-pulse rounded-lg bg-muted" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-4/5 animate-pulse rounded bg-muted" />
+                <div className="h-3 w-full animate-pulse rounded bg-muted" />
+                <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+              </div>
             </div>
           ))}
         </div>
       )}
       {error && (
         <p className="py-8 text-center text-xs text-rose-500 dark:text-rose-400">
-          {isRtl ? 'تعذر جلب الأخبار حالياً.' : 'Could not reach Wikinews right now.'}
+          {isRtl
+            ? 'تعذر جلب الأخبار حالياً — حاول مرة أخرى بعد لحظات.'
+            : 'Could not load live news right now — please retry in a moment.'}
         </p>
       )}
       {!loading && !error && items.length === 0 && (
         <p className="py-8 text-center text-xs text-muted-foreground">
-          {isRtl ? 'لا توجد مقالات أخبار حديثة مطابقة لهذه الدولة.' : 'No matching news articles found for this country.'}
+          {isRtl
+            ? 'لا توجد أخبار حديثة مطابقة لهذه الدولة.'
+            : 'No recent news articles found for this country.'}
         </p>
       )}
 
       <ul className="divide-y divide-border/70">
-        {items.map((item) => (
-          <li key={`${item.sourceName}-${item.pageid}`} className="py-3 first:pt-0 last:pb-1">
-            <a
-              href={item.url}
-              target="_blank"
-              rel="noreferrer"
-              className="group block space-y-1.5 rounded-lg p-1.5 -mx-1.5 transition-colors hover:bg-accent/55"
-            >
-              <div className="flex items-start justify-between gap-2.5">
-                <h3 className="text-[13px] font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
-                  {item.title}
-                </h3>
-                <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" />
-              </div>
-              {item.snippet && (
-                <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-                  {item.snippet}…
-                </p>
-              )}
-              <div className="flex items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
-                <span className="inline-flex items-center gap-1 font-medium text-primary">
-                  <Newspaper className="h-3 w-3" aria-hidden="true" />
-                  {item.sourceName}
-                </span>
-                {item.timestamp && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span dir="ltr" className="font-mono tabular-nums">
-                      {new Date(item.timestamp).toLocaleDateString(isRtl ? 'ar-EG' : 'en-US')}
-                    </span>
-                  </>
+        {items.map((item) => {
+          const faviconDomain = item.domain?.includes('.')
+            ? item.domain.replace(/^www\./i, '')
+            : null;
+          return (
+            <li key={`${item.sourceName}-${item.pageid}`} className="py-3 first:pt-0 last:pb-1">
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                className="group -mx-1.5 flex items-start gap-3 rounded-lg p-1.5 transition-colors hover:bg-accent/55"
+              >
+                {/* Thumbnail photo when available, otherwise a crisp publisher favicon badge */}
+                {item.imageUrl ? (
+                  <div className="relative h-16 w-[84px] shrink-0 overflow-hidden rounded-lg border border-border/70 bg-muted">
+                    <img
+                      src={item.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const parent = e.currentTarget.parentElement;
+                        e.currentTarget.style.display = 'none';
+                        if (parent) {
+                          const fb = parent.querySelector<HTMLElement>('[data-news-fallback]');
+                          if (fb) fb.style.display = 'flex';
+                        }
+                      }}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                    <div
+                      data-news-fallback
+                      style={{display: 'none'}}
+                      className="absolute inset-0 items-center justify-center bg-muted/70 text-muted-foreground"
+                    >
+                      <Newspaper className="h-5 w-5 opacity-60" aria-hidden="true" />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/70 bg-muted/50 text-muted-foreground">
+                    {faviconDomain ? (
+                      <>
+                        <img
+                          src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(faviconDomain)}&sz=64`}
+                          alt=""
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                            const next = e.currentTarget.nextElementSibling as HTMLElement | null;
+                            if (next) next.style.display = 'block';
+                          }}
+                          className="h-6 w-6 rounded-sm object-contain"
+                        />
+                        <Newspaper
+                          className="hidden h-5 w-5 opacity-60"
+                          aria-hidden="true"
+                        />
+                      </>
+                    ) : (
+                      <Newspaper className="h-5 w-5 opacity-60" aria-hidden="true" />
+                    )}
+                  </div>
                 )}
-              </div>
-            </a>
-          </li>
-        ))}
+
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground transition-colors group-hover:text-primary">
+                      {item.title}
+                    </h3>
+                    <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" />
+                  </div>
+
+                  {item.snippet && (
+                    <p className="line-clamp-2 text-[11.5px] leading-relaxed text-muted-foreground">
+                      {item.snippet}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-[10.5px] text-muted-foreground">
+                    <span className="inline-flex max-w-[180px] items-center gap-1 truncate font-medium text-primary">
+                      <Newspaper className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{item.sourceName}</span>
+                    </span>
+                    {item.timestamp && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span dir="ltr" className="font-mono tabular-nums">
+                          {new Date(item.timestamp).toLocaleDateString(
+                            isRtl ? 'ar-EG' : 'en-US',
+                            {month: 'short', day: 'numeric'},
+                          )}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </a>
+            </li>
+          );
+        })}
       </ul>
 
       <p className="border-t border-border pt-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
         {isRtl
-          ? 'المصدر: ويكي الأخبار (Wikinews — CC BY 2.5). اضغط على أي خبر لفتح المقال الكامل.'
-          : 'Source: Wikinews Open API (CC BY 2.5). Click any story to read the full article.'}
+          ? 'المصدر: Bing News RSS المباشرة مع الملخصات (مع بديل أخبار Google وGDELT).'
+          : 'Source: Live Bing News RSS with summaries (Google News & GDELT fallbacks).'}
       </p>
     </div>
   );

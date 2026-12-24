@@ -7,6 +7,8 @@ const VALID_TABS = new Set<InspectorPanelTab>([
   'onthisday',
   'travel',
   'economy',
+  'food',
+  'videos',
   'news',
   'radio',
   'cameras',
@@ -31,6 +33,7 @@ const VALID_LAYERS = new Set<AtlasLayerId>([
   'heritage',
   'biodiversity',
   'satelliteImagery',
+  'adminBoundaries',
   'labels',
 ]);
 

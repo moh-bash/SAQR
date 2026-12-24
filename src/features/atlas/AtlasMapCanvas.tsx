@@ -18,6 +18,21 @@ import {formatCoordinate, formatNumber} from '@/lib/utils/format';
 import {getWorldCountriesGeoJson} from '@/services/adapters/world-geography';
 import {useAtlasStore} from '@/store/useAtlasStore';
 import {usePreferencesStore} from '@/store/usePreferencesStore';
+import area from '@turf/area';
+import bbox from '@turf/bbox';
+import centroid from '@turf/centroid';
+import {
+  TerraDraw,
+  TerraDrawCircleMode,
+  TerraDrawFreehandMode,
+  TerraDrawLineStringMode,
+  TerraDrawPointMode,
+  TerraDrawPolygonMode,
+  TerraDrawRectangleMode,
+  TerraDrawSelectMode,
+} from 'terra-draw';
+import {TerraDrawMapLibreGLAdapter} from 'terra-draw-maplibre-gl-adapter';
+import type {TerraDrawToolMode} from '@/features/atlas/TerraDrawToolBar';
 import {buildMeasureLineSegments} from '@/lib/geo/measure';
 import {buildSolarTerminatorGeoJson} from '@/lib/map/solar-terminator';
 import type {CableGeoJson} from '@/services/adapters/infrastructure.adapter';
@@ -59,6 +74,11 @@ interface AtlasMapCanvasProps {
   windPoints: WindGridPoint[];
   radarFrame: RainViewerFrame | null;
   gibsFrame: GibsFrame | null;
+  adminBoundariesGeoJson: GeoJSON.FeatureCollection | null;
+  drawToolMode: TerraDrawToolMode;
+  drawClearNonce: number;
+  drawExportNonce: number;
+  onDrawnFeaturesChange: (features: GeoJSON.Feature[]) => void;
   selectedAircraft: LiveAircraft | null;
   selectedVessel: LiveVessel | null;
   aircraftRoute: AircraftEnrichment | null;
@@ -74,6 +94,12 @@ const COUNTRIES_SOURCE_ID = 'gp-countries';
 const COUNTRIES_FILL_LAYER = 'gp-countries-fill';
 const COUNTRIES_LINE_LAYER = 'gp-countries-line';
 const COUNTRIES_SELECTED_LAYER = 'gp-countries-selected';
+
+const ADMIN_BOUNDARIES_SOURCE_ID = 'gp-admin-boundaries';
+const ADMIN_BOUNDARIES_FILL_LAYER = 'gp-admin-boundaries-fill';
+const ADMIN_BOUNDARIES_LINE_LAYER = 'gp-admin-boundaries-line';
+const ADMIN_BOUNDARIES_SELECTED_LINE_LAYER = 'gp-admin-boundaries-selected-line';
+const ADMIN_BOUNDARIES_LABEL_LAYER = 'gp-admin-boundaries-label';
 
 const RADIO_SOURCE_ID = 'gp-radio';
 const RADIO_CIRCLE_LAYER = 'gp-radio-circle';
@@ -505,6 +531,11 @@ export function AtlasMapCanvas({
   windPoints,
   radarFrame,
   gibsFrame,
+  adminBoundariesGeoJson,
+  drawToolMode,
+  drawClearNonce,
+  drawExportNonce,
+  onDrawnFeaturesChange,
   selectedAircraft,
   selectedVessel,
   aircraftRoute,
@@ -521,6 +552,9 @@ export function AtlasMapCanvas({
   const projection = useAtlasStore((state) => state.projection);
   const regionFilter = useAtlasStore((state) => state.regionFilter);
   const selectedCountryCcn3 = useAtlasStore((state) => state.selectedCountryCcn3);
+  const selectedCountryName = useAtlasStore((state) => state.selectedCountryName);
+  const selectedAdminRegion = useAtlasStore((state) => state.selectedAdminRegion);
+  const selectAdminRegion = useAtlasStore((state) => state.selectAdminRegion);
   const selectedSatellite = useAtlasStore((state) => state.selectedSatellite);
   const flyToTarget = useAtlasStore((state) => state.flyToTarget);
   const fitBoundsTarget = useAtlasStore((state) => state.fitBoundsTarget);
@@ -542,11 +576,14 @@ export function AtlasMapCanvas({
   const measureMode = useAtlasStore((state) => state.measureMode);
   const measurePoints = useAtlasStore((state) => state.measurePoints);
   const addMeasurePoint = useAtlasStore((state) => state.addMeasurePoint);
+  const drawMode = useAtlasStore((state) => state.drawMode);
   const choroplethMetric = useAtlasStore((state) => state.choroplethMetric);
   const choroplethColorsByCcn3 = useAtlasStore((state) => state.choroplethColorsByCcn3);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const terraDrawRef = useRef<TerraDraw | null>(null);
+  const onDrawnFeaturesChangeRef = useRef(onDrawnFeaturesChange);
   const hoveredIdRef = useRef<string | null>(null);
   const styleReadyRef = useRef(false);
   const fallbackAttemptedRef = useRef(false);
@@ -566,10 +603,36 @@ export function AtlasMapCanvas({
   const aircraftRouteRef = useRef<AircraftEnrichment | null>(aircraftRoute);
   const layersRef = useRef(layers);
   const measureModeRef = useRef(measureMode);
+  const drawModeRef = useRef(drawMode);
+  const adminBoundariesRef = useRef(adminBoundariesGeoJson);
+  const selectedCountryCcn3Ref = useRef(selectedCountryCcn3);
+  const selectedCountryNameRef = useRef(selectedCountryName);
+  const selectAdminRegionRef = useRef(selectAdminRegion);
 
   useEffect(() => {
     measureModeRef.current = measureMode;
   }, [measureMode]);
+
+  useEffect(() => {
+    drawModeRef.current = drawMode;
+  }, [drawMode]);
+
+  useEffect(() => {
+    adminBoundariesRef.current = adminBoundariesGeoJson;
+  }, [adminBoundariesGeoJson]);
+
+  useEffect(() => {
+    selectedCountryCcn3Ref.current = selectedCountryCcn3;
+    selectedCountryNameRef.current = selectedCountryName;
+  }, [selectedCountryCcn3, selectedCountryName]);
+
+  useEffect(() => {
+    selectAdminRegionRef.current = selectAdminRegion;
+  }, [selectAdminRegion]);
+
+  useEffect(() => {
+    onDrawnFeaturesChangeRef.current = onDrawnFeaturesChange;
+  }, [onDrawnFeaturesChange]);
 
   useEffect(() => {
     aircraftRef.current = aircraft;
@@ -1826,6 +1889,9 @@ export function AtlasMapCanvas({
       });
 
       map.on('click', (event) => {
+        if (drawModeRef.current) {
+          return;
+        }
         if (measureModeRef.current) {
           addMeasurePoint([event.lngLat.lng, event.lngLat.lat]);
           return;
@@ -1963,6 +2029,65 @@ export function AtlasMapCanvas({
               name: String(cableHit.properties?.name ?? 'Submarine Cable'),
               color: String(cableHit.properties?.color ?? '#6366f1'),
               featureId: String(cableHit.properties?.feature_id ?? ''),
+            });
+            return;
+          }
+        }
+
+        // Check clickable ADM1 province/governorate polygons BEFORE country fill
+        if (map.getLayer(ADMIN_BOUNDARIES_FILL_LAYER)) {
+          const regionHits = map.queryRenderedFeatures(event.point, {
+            layers: [ADMIN_BOUNDARIES_FILL_LAYER],
+          });
+          const hitProps = regionHits[0]?.properties;
+          const shapeID = String(hitProps?.shapeID ?? '');
+          const shapeName = String(hitProps?.shapeName ?? '');
+          const matchedFeature = adminBoundariesRef.current?.features.find(
+            (f) =>
+              String((f.properties as Record<string, unknown> | null)?.shapeID ?? '') === shapeID ||
+              String((f.properties as Record<string, unknown> | null)?.shapeName ?? '') === shapeName,
+          );
+          if (matchedFeature && selectedCountryCcn3Ref.current) {
+            let areaKm2 = 0;
+            let centerCoord: [number, number] = [event.lngLat.lat, event.lngLat.lng];
+            let boundsArr: [[number, number], [number, number]] = [
+              [event.lngLat.lng - 0.5, event.lngLat.lat - 0.5],
+              [event.lngLat.lng + 0.5, event.lngLat.lat + 0.5],
+            ];
+            try {
+              areaKm2 =
+                area(matchedFeature as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>) /
+                1_000_000;
+            } catch {
+              // ignore
+            }
+            try {
+              const c = centroid(matchedFeature as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>);
+              centerCoord = [c.geometry.coordinates[1], c.geometry.coordinates[0]];
+            } catch {
+              // ignore
+            }
+            try {
+              const b = bbox(matchedFeature as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>);
+              boundsArr = [
+                [b[0], b[1]],
+                [b[2], b[3]],
+              ];
+            } catch {
+              // ignore
+            }
+            const props = (matchedFeature.properties ?? {}) as Record<string, unknown>;
+            selectAdminRegionRef.current({
+              shapeID: String(props.shapeID ?? shapeID),
+              shapeName: String(props.shapeName ?? shapeName),
+              shapeISO: String(props.shapeISO ?? ''),
+              countryCcn3: selectedCountryCcn3Ref.current,
+              countryCca3: String(props.shapeGroup ?? ''),
+              countryName: selectedCountryNameRef.current ?? '',
+              areaKm2,
+              centroid: centerCoord,
+              bounds: boundsArr,
+              feature: matchedFeature,
             });
             return;
           }
@@ -2129,7 +2254,16 @@ export function AtlasMapCanvas({
     if (map.getLayer(BIODIVERSITY_CIRCLE_LAYER)) {
       map.setPaintProperty(BIODIVERSITY_CIRCLE_LAYER, 'circle-opacity', op('biodiversity', 0.88));
     }
-  }, [layerOpacity, layers.radar, layers.satelliteImagery, styleRevision]);
+    if (map.getLayer(ADMIN_BOUNDARIES_FILL_LAYER)) {
+      map.setPaintProperty(ADMIN_BOUNDARIES_FILL_LAYER, 'fill-opacity', op('adminBoundaries', 0.65) * 0.2);
+    }
+    if (map.getLayer(ADMIN_BOUNDARIES_LINE_LAYER)) {
+      map.setPaintProperty(ADMIN_BOUNDARIES_LINE_LAYER, 'line-opacity', op('adminBoundaries', 0.65));
+    }
+    if (map.getLayer(ADMIN_BOUNDARIES_LABEL_LAYER)) {
+      map.setPaintProperty(ADMIN_BOUNDARIES_LABEL_LAYER, 'text-opacity', op('adminBoundaries', 0.65));
+    }
+  }, [layerOpacity, layers.radar, layers.satelliteImagery, layers.adminBoundaries, styleRevision]);
 
   // RainViewer animated raster precipitation radar tile layer
   useEffect(() => {
@@ -2240,6 +2374,292 @@ export function AtlasMapCanvas({
     map.getCanvas().style.cursor = measureMode ? 'crosshair' : '';
   }, [measureMode, measurePoints, styleRevision]);
 
+  // geoBoundaries ADM1 sub-national administrative boundaries layer (interactive & clickable!)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+
+    const shouldShow =
+      layers.adminBoundaries &&
+      adminBoundariesGeoJson &&
+      adminBoundariesGeoJson.features.length > 0;
+
+    if (!shouldShow) {
+      if (map.getLayer(ADMIN_BOUNDARIES_LABEL_LAYER)) map.removeLayer(ADMIN_BOUNDARIES_LABEL_LAYER);
+      if (map.getLayer(ADMIN_BOUNDARIES_SELECTED_LINE_LAYER)) map.removeLayer(ADMIN_BOUNDARIES_SELECTED_LINE_LAYER);
+      if (map.getLayer(ADMIN_BOUNDARIES_LINE_LAYER)) map.removeLayer(ADMIN_BOUNDARIES_LINE_LAYER);
+      if (map.getLayer(ADMIN_BOUNDARIES_FILL_LAYER)) map.removeLayer(ADMIN_BOUNDARIES_FILL_LAYER);
+      if (map.getSource(ADMIN_BOUNDARIES_SOURCE_ID)) map.removeSource(ADMIN_BOUNDARIES_SOURCE_ID);
+      return;
+    }
+
+    const op = Math.max(0.15, Math.min(1, layerOpacity.adminBoundaries ?? 0.65));
+    const selectedId = selectedAdminRegion?.shapeID ?? '';
+    const existing = map.getSource(ADMIN_BOUNDARIES_SOURCE_ID) as GeoJSONSource | undefined;
+
+    if (existing) {
+      existing.setData(adminBoundariesGeoJson);
+      if (map.getLayer(ADMIN_BOUNDARIES_FILL_LAYER)) {
+        map.setPaintProperty(ADMIN_BOUNDARIES_FILL_LAYER, 'fill-color', [
+          'case',
+          ['==', ['get', 'shapeID'], selectedId],
+          '#f59e0b',
+          '#38bdf8',
+        ] as never);
+        map.setPaintProperty(ADMIN_BOUNDARIES_FILL_LAYER, 'fill-opacity', [
+          'case',
+          ['==', ['get', 'shapeID'], selectedId],
+          Math.min(0.55, op * 0.62),
+          Math.max(0.14, op * 0.25),
+        ] as never);
+      }
+      if (map.getLayer(ADMIN_BOUNDARIES_SELECTED_LINE_LAYER)) {
+        map.setFilter(ADMIN_BOUNDARIES_SELECTED_LINE_LAYER, ['==', ['get', 'shapeID'], selectedId] as never);
+      }
+      return;
+    }
+
+    // Insert provinces above country polygons & below point markers so pins remain clickable
+    const beforeId = map.getLayer(RADIO_CIRCLE_LAYER)
+      ? RADIO_CIRCLE_LAYER
+      : map.getLayer(QUAKES_CIRCLE_LAYER)
+        ? QUAKES_CIRCLE_LAYER
+        : undefined;
+
+    map.addSource(ADMIN_BOUNDARIES_SOURCE_ID, {
+      type: 'geojson',
+      data: adminBoundariesGeoJson,
+    });
+
+    map.addLayer(
+      {
+        id: ADMIN_BOUNDARIES_FILL_LAYER,
+        type: 'fill',
+        source: ADMIN_BOUNDARIES_SOURCE_ID,
+        paint: {
+          'fill-color': [
+            'case',
+            ['==', ['get', 'shapeID'], selectedId],
+            '#f59e0b',
+            '#38bdf8',
+          ],
+          'fill-opacity': [
+            'case',
+            ['==', ['get', 'shapeID'], selectedId],
+            Math.min(0.55, op * 0.62),
+            Math.max(0.14, op * 0.25),
+          ],
+        },
+      },
+      beforeId,
+    );
+
+    map.addLayer(
+      {
+        id: ADMIN_BOUNDARIES_LINE_LAYER,
+        type: 'line',
+        source: ADMIN_BOUNDARIES_SOURCE_ID,
+        paint: {
+          'line-color': isDark ? '#7dd3fc' : '#0284c7',
+          'line-width': 1.35,
+          'line-dasharray': [2, 1.4],
+          'line-opacity': op,
+        },
+      },
+      beforeId,
+    );
+
+    map.addLayer(
+      {
+        id: ADMIN_BOUNDARIES_SELECTED_LINE_LAYER,
+        type: 'line',
+        source: ADMIN_BOUNDARIES_SOURCE_ID,
+        filter: ['==', ['get', 'shapeID'], selectedId],
+        paint: {
+          'line-color': '#f59e0b',
+          'line-width': 2.6,
+          'line-opacity': 1,
+        },
+      },
+      beforeId,
+    );
+
+    map.addLayer(
+      {
+        id: ADMIN_BOUNDARIES_LABEL_LAYER,
+        type: 'symbol',
+        source: ADMIN_BOUNDARIES_SOURCE_ID,
+        minzoom: 3.5,
+        layout: {
+          'text-field': ['get', 'shapeName'],
+          'text-size': 11,
+          'text-max-width': 10,
+        },
+        paint: {
+          'text-color': isDark ? '#e0f2fe' : '#0c4a6e',
+          'text-halo-color': isDark ? 'rgba(9,13,20,0.9)' : 'rgba(255,255,255,0.9)',
+          'text-halo-width': 1.3,
+          'text-opacity': Math.max(0.5, op),
+        },
+      },
+      beforeId,
+    );
+
+    const onMoveRegion = (e: MapLayerMouseEvent) => {
+      const name = String(e.features?.[0]?.properties?.shapeName ?? '').trim();
+      if (name) {
+        map.getCanvas().style.cursor = 'pointer';
+        setHoveredPointLabel(`📍 ${name}`);
+      }
+    };
+    const onLeaveRegion = () => {
+      map.getCanvas().style.cursor = '';
+      setHoveredPointLabel(null);
+    };
+    map.on('mousemove', ADMIN_BOUNDARIES_FILL_LAYER, onMoveRegion);
+    map.on('mouseleave', ADMIN_BOUNDARIES_FILL_LAYER, onLeaveRegion);
+
+    return () => {
+      map.off('mousemove', ADMIN_BOUNDARIES_FILL_LAYER, onMoveRegion);
+      map.off('mouseleave', ADMIN_BOUNDARIES_FILL_LAYER, onLeaveRegion);
+    };
+  }, [
+    adminBoundariesGeoJson,
+    isDark,
+    layerOpacity.adminBoundaries,
+    layers.adminBoundaries,
+    selectedAdminRegion?.shapeID,
+    styleRevision,
+  ]);
+
+  // Terra Draw interactive drawing controller lifecycle
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current || !drawMode) {
+      if (terraDrawRef.current) {
+        try {
+          terraDrawRef.current.stop();
+        } catch {
+          // Ignore teardown errors when map style swapped
+        }
+        terraDrawRef.current = null;
+      }
+      return;
+    }
+
+    const draw = new TerraDraw({
+      adapter: new TerraDrawMapLibreGLAdapter({map}),
+      modes: [
+        new TerraDrawSelectMode({
+          flags: {
+            point: {feature: {draggable: true}},
+            linestring: {feature: {draggable: true, coordinates: {midpoints: true, draggable: true, deletable: true}}},
+            polygon: {feature: {draggable: true, coordinates: {midpoints: true, draggable: true, deletable: true}}},
+            rectangle: {feature: {draggable: true, coordinates: {resizable: 'opposite'}}},
+            circle: {feature: {draggable: true, coordinates: {resizable: 'center'}}},
+            freehand: {feature: {draggable: true, coordinates: {midpoints: true, draggable: true, deletable: true}}},
+          },
+        }),
+        new TerraDrawPointMode(),
+        new TerraDrawLineStringMode(),
+        new TerraDrawPolygonMode(),
+        new TerraDrawRectangleMode(),
+        new TerraDrawCircleMode(),
+        new TerraDrawFreehandMode(),
+      ],
+    });
+
+    try {
+      draw.start();
+      draw.setMode(drawToolMode);
+    } catch {
+      return;
+    }
+
+    const handleDrawChange = () => {
+      try {
+        const snapshot = draw.getSnapshot() as unknown as GeoJSON.Feature[];
+        const clean = snapshot.filter((f) => {
+          const props = (f.properties ?? {}) as Record<string, unknown>;
+          return props.mode !== 'select' && !props.selectionPoint && !props.midPoint;
+        });
+        onDrawnFeaturesChangeRef.current(clean);
+      } catch {
+        // Ignore transient snapshots
+      }
+    };
+
+    draw.on('change', handleDrawChange);
+    terraDrawRef.current = draw;
+    handleDrawChange();
+
+    return () => {
+      try {
+        draw.off('change', handleDrawChange);
+        draw.stop();
+      } catch {
+        // Ignore teardown errors
+      }
+      terraDrawRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawMode, styleRevision]);
+
+  // Update Terra Draw active tool mode without restarting the drawing session
+  useEffect(() => {
+    const draw = terraDrawRef.current;
+    if (!draw || !drawMode) return;
+    try {
+      draw.setMode(drawToolMode);
+    } catch {
+      // Ignore if Terra Draw is still transitioning
+    }
+  }, [drawMode, drawToolMode]);
+
+  // Clear all drawn features when requested by toolbar
+  useEffect(() => {
+    if (drawClearNonce === 0) return;
+    const draw = terraDrawRef.current;
+    if (!draw) return;
+    try {
+      draw.clear();
+      onDrawnFeaturesChangeRef.current([]);
+    } catch {
+      // Ignore if inactive
+    }
+  }, [drawClearNonce]);
+
+  // Export drawn features as GeoJSON file
+  useEffect(() => {
+    if (drawExportNonce === 0) return;
+    const draw = terraDrawRef.current;
+    if (!draw) return;
+    try {
+      const snapshot = (draw.getSnapshot() as unknown as GeoJSON.Feature[]).filter((f) => {
+        const props = (f.properties ?? {}) as Record<string, unknown>;
+        return props.mode !== 'select' && !props.selectionPoint && !props.midPoint;
+      });
+      if (snapshot.length === 0) return;
+      const collection: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: snapshot,
+      };
+      const blob = new Blob([JSON.stringify(collection, null, 2)], {
+        type: 'application/geo+json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `saqr-drawing-${new Date().toISOString().slice(0, 10)}.geojson`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore export errors
+    }
+  }, [drawExportNonce]);
+
   // Sync aircraft, vessels, selected ring, and route line immediately when data changes
   useEffect(() => {
     const map = mapRef.current;
@@ -2339,11 +2759,14 @@ export function AtlasMapCanvas({
     map.setFilter(COUNTRIES_LINE_LAYER, filterExpr as never);
   }, [regionCcn3Set, styleRevision]);
 
-  // Dynamic Choropleth Heatmap country coloring (from Global Rankings Modal)
+  // Dynamic Choropleth Heatmap country coloring + transparent selected fill when ADM1 provinces are active
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current || !map.getLayer(COUNTRIES_FILL_LAYER)) return;
     const defaultFill = isDark ? '#141923' : '#d8e2ee';
+    const hasAdm1Overlay =
+      layers.adminBoundaries &&
+      Boolean(adminBoundariesGeoJson && adminBoundariesGeoJson.features.length > 0);
     const entries = Object.entries(choroplethColorsByCcn3);
     if (!choroplethMetric || entries.length === 0) {
       map.setPaintProperty(COUNTRIES_FILL_LAYER, 'fill-color', [
@@ -2357,7 +2780,7 @@ export function AtlasMapCanvas({
       map.setPaintProperty(COUNTRIES_FILL_LAYER, 'fill-opacity', [
         'case',
         ['boolean', ['feature-state', 'selected'], false],
-        0.34,
+        hasAdm1Overlay ? 0.0 : 0.34,
         ['boolean', ['feature-state', 'hover'], false],
         0.22,
         isDark ? 0.3 : 0.18,
@@ -2378,12 +2801,12 @@ export function AtlasMapCanvas({
     map.setPaintProperty(COUNTRIES_FILL_LAYER, 'fill-opacity', [
       'case',
       ['boolean', ['feature-state', 'selected'], false],
-      0.78,
+      hasAdm1Overlay ? 0.0 : 0.78,
       ['boolean', ['feature-state', 'hover'], false],
       0.74,
       0.62,
     ]);
-  }, [choroplethColorsByCcn3, choroplethMetric, isDark, styleRevision]);
+  }, [adminBoundariesGeoJson, choroplethColorsByCcn3, choroplethMetric, isDark, layers.adminBoundaries, styleRevision]);
 
   // Handle imperative flyTo requests (search, reset, neighbor click, corridor hub)
   useEffect(() => {

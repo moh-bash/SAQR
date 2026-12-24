@@ -37,19 +37,32 @@ import {
   TrendingUp,
   UserCheck,
   Users,
+  UtensilsCrossed,
+  Video,
+  Map as MapIcon,
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
+import {AdminRegionCard} from '@/features/atlas/AdminRegionCard';
 import {CameraStreamPlayer} from '@/features/atlas/CameraStreamPlayer';
+import {
+  CountryEducationHealthCard,
+  CountryMonthlyClimateCard,
+  CountryTimelineCard,
+  CountryTravelEssentialsCard,
+  CountryUniversitiesCard,
+} from '@/features/atlas/CountryExtrasCards';
 import {CountryAlertStrip} from '@/features/atlas/CountryInsightsWidgets';
+import {CountryFoodTab} from '@/features/atlas/CountryFoodTab';
 import {CountryPhotoSlider} from '@/features/atlas/CountryPhotoSlider';
 import {
   CountryOnThisDayTab,
   CountryPrayerTab,
   CountryTravelTab,
 } from '@/features/atlas/CountryPrayerAndTravelTabs';
+import {CountryVideosTab} from '@/features/atlas/CountryVideosTab';
 import {EconomyTrendCard, MiniSparkline} from '@/features/atlas/EconomySparkline';
 import {
   CountryNewsTab,
@@ -74,6 +87,7 @@ import {
   getCountryFromMmsi,
 } from '@/lib/maritime/ais-helpers';
 import {cn} from '@/lib/utils/cn';
+import type {SpatialDatasets} from '@/lib/geo/spatial-analysis';
 import {buildAtlasShareUrl, copyTextSafely} from '@/lib/utils/deep-link';
 import {exportCountryCsv, exportCountryPdf, exportCountryPng} from '@/lib/utils/export-country';
 import {formatCompactNumber, formatCoordinate, formatNumber} from '@/lib/utils/format';
@@ -103,6 +117,7 @@ interface AtlasInspectorDrawerProps {
   aircraftEnrichmentLoading?: boolean;
   earthquakes?: EarthquakeEvent[];
   disasters?: NaturalDisasterEvent[];
+  spatialDatasets?: SpatialDatasets;
   mapView?: {lat: number; lon: number; zoom: number};
 }
 
@@ -149,6 +164,7 @@ export function AtlasInspectorDrawer({
   aircraftEnrichmentLoading = false,
   earthquakes = [],
   disasters = [],
+  spatialDatasets,
   mapView,
 }: AtlasInspectorDrawerProps) {
   const {language, isRtl} = useI18n();
@@ -167,6 +183,8 @@ export function AtlasInspectorDrawer({
 
   const selectedCcn3 = useAtlasStore((state) => state.selectedCountryCcn3);
   const selectedCountryName = useAtlasStore((state) => state.selectedCountryName);
+  const selectedAdminRegion = useAtlasStore((state) => state.selectedAdminRegion);
+  const clearAdminRegion = useAtlasStore((state) => state.clearAdminRegion);
   const storeAircraft = useAtlasStore((state) => state.selectedAircraft);
   const storeVessel = useAtlasStore((state) => state.selectedVessel);
   const selectedEarthquake = useAtlasStore((state) => state.selectedEarthquake);
@@ -402,7 +420,7 @@ export function AtlasInspectorDrawer({
     [country, weatherQuery.data, earthquakes, disasters],
   );
 
-  if (!selectedCcn3 && !selectedAircraft && !selectedVessel && !hasOverlayEntity) {
+  if (!selectedCcn3 && !selectedAdminRegion && !selectedAircraft && !selectedVessel && !hasOverlayEntity) {
     return null;
   }
 
@@ -1018,8 +1036,20 @@ export function AtlasInspectorDrawer({
         </>
       )}
 
+      {/* Selected ADM1 Province / Governorate Inspector */}
+      {selectedAdminRegion && !hasOverlayEntity && !selectedAircraft && !selectedVessel && (
+        <AdminRegionCard
+          region={selectedAdminRegion}
+          parentCountry={country}
+          language={language}
+          datasets={spatialDatasets ?? {earthquakes, disasters}}
+          onBackToCountry={clearAdminRegion}
+          onClose={clearSelection}
+        />
+      )}
+
       {/* Country Inspector */}
-      {selectedCcn3 && (() => {
+      {selectedCcn3 && !selectedAdminRegion && !hasOverlayEntity && !selectedAircraft && !selectedVessel && (() => {
         const localClock = country ? formatCountryLocalClock(country.timezones[0], isRtl) : null;
         const tabMeta: Array<{
           id: InspectorPanelTab;
@@ -1056,6 +1086,16 @@ export function AtlasInspectorDrawer({
             id: 'economy',
             icon: <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />,
             activeCls: 'text-teal-600 dark:text-teal-400',
+          },
+          {
+            id: 'food',
+            icon: <UtensilsCrossed className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-amber-500 dark:text-amber-400',
+          },
+          {
+            id: 'videos',
+            icon: <Video className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-rose-500 dark:text-rose-400',
           },
           {
             id: 'news',
@@ -1659,13 +1699,56 @@ export function AtlasInspectorDrawer({
                         </div>
                         <Camera className="h-4 w-4 shrink-0 text-purple-600 dark:text-purple-400" aria-hidden="true" />
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => useAtlasStore.getState().toggleLayer('adminBoundaries')}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-sky-500/40 hover:bg-sky-500/10 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">
+                            {isRtl ? 'حدود المحافظات' : 'Provinces (ADM1)'}
+                          </p>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            geoBoundaries
+                          </p>
+                        </div>
+                        <MapIcon className="h-4 w-4 shrink-0 text-sky-500 dark:text-sky-400" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('food')}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">{s.tabs.food}</p>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            TheMealDB
+                          </p>
+                        </div>
+                        <UtensilsCrossed className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('videos')}
+                        className="col-span-2 flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">{s.tabs.videos}</p>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            {isRtl
+                              ? 'Wikimedia · Internet Archive · بحث YouTube الذكي'
+                              : 'Wikimedia · Internet Archive · YouTube Search'}
+                          </p>
+                        </div>
+                        <Video className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" aria-hidden="true" />
+                      </button>
                     </div>
 
                     <p className="text-[11px] text-muted-foreground">{s.openDataSourceNote}</p>
                   </div>
                 )}
 
-                {/* Dedicated Weather & 7-Day Forecast Tab */}
+                {/* Dedicated Weather, 7-Day Forecast & Monthly Climate Tab */}
                 {tab === 'weather' && (
                   <div className="space-y-4">
                     <CountryWeatherCard
@@ -1674,10 +1757,11 @@ export function AtlasInspectorDrawer({
                       language={language}
                       expanded
                     />
+                    <CountryMonthlyClimateCard country={country} language={language} />
                     <p className="text-[11px] text-muted-foreground">
                       {isRtl
-                        ? 'الطقس وجودة الهواء وتوقعات 7 أيام من Open-Meteo (مفتوحة وبدون مفتاح API).'
-                        : 'Live weather, air quality, and 7-day forecast powered by Open-Meteo.'}
+                        ? 'الطقس وجودة الهواء وتوقعات 7 أيام والأرشيف المناخي الشهري من Open-Meteo (مفتوحة وبدون مفتاح API).'
+                        : 'Live weather, air quality, 7-day forecast, and monthly climate archive powered by Open-Meteo.'}
                     </p>
                   </div>
                 )}
@@ -1817,6 +1901,9 @@ export function AtlasInspectorDrawer({
                       </>
                     )}
 
+                    <CountryEducationHealthCard iso2={country.cca2} language={language} />
+                    <CountryUniversitiesCard iso2={country.cca2} language={language} />
+
                     <p className="border-t border-border pt-3 text-[11px] text-muted-foreground">
                       {s.indicatorsSource}
                     </p>
@@ -1832,17 +1919,37 @@ export function AtlasInspectorDrawer({
                   />
                 )}
 
-                {/* Tab: On This Day (Wikipedia Historical Events) */}
+                {/* Tab: On This Day (Wikipedia Historical Events) + Wikidata Timeline */}
                 {tab === 'onthisday' && (
-                  <CountryOnThisDayTab country={country} language={language} />
+                  <div className="space-y-5">
+                    <CountryOnThisDayTab country={country} language={language} />
+                    <CountryTimelineCard country={country} language={language} />
+                  </div>
                 )}
 
-                {/* Tab: Travel, Public Holidays & Live Exchange Rates */}
+                {/* Tab: Travel Essentials, Public Holidays & Live Exchange Rates */}
                 {tab === 'travel' && (
-                  <CountryTravelTab country={country} language={language} />
+                  <div className="space-y-4">
+                    <CountryTravelEssentialsCard
+                      country={country}
+                      drivingSide={wd?.drivingSide}
+                      language={language}
+                    />
+                    <CountryTravelTab country={country} language={language} />
+                  </div>
                 )}
 
-                {/* Tab: Country Open-Source News (Wikinews) */}
+                {/* Tab: Traditional Cuisine & Recipes (TheMealDB) */}
+                {tab === 'food' && (
+                  <CountryFoodTab country={country} language={language} />
+                )}
+
+                {/* Tab: Videos & Documentaries (Wikimedia Commons + Internet Archive + YouTube) */}
+                {tab === 'videos' && (
+                  <CountryVideosTab country={country} language={language} />
+                )}
+
+                {/* Tab: Country Open-Source News (GDELT DOC 2.0) */}
                 {tab === 'news' && (
                   <CountryNewsTab
                     items={newsQuery.data ?? []}

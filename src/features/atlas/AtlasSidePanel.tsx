@@ -11,6 +11,7 @@ import {
   Globe2,
   Landmark,
   Leaf,
+  Map as MapIcon,
   Orbit,
   Plane,
   PlaneLanding,
@@ -84,6 +85,8 @@ interface AtlasSidePanelProps {
   airportsLoading: boolean;
   portsCount: number;
   portsLoading: boolean;
+  adminBoundariesCount: number;
+  adminBoundariesLoading: boolean;
   onRefreshAircraft: () => void;
   onRefreshShips: () => void;
 }
@@ -97,6 +100,7 @@ const OPACITY_SUPPORTED = new Set<AtlasLayerId>([
   'heritage',
   'biodiversity',
   'satelliteImagery',
+  'adminBoundaries',
 ]);
 
 export function AtlasSidePanel({
@@ -135,6 +139,8 @@ export function AtlasSidePanel({
   airportsLoading,
   portsCount,
   portsLoading,
+  adminBoundariesCount,
+  adminBoundariesLoading,
   onRefreshAircraft,
   onRefreshShips,
 }: AtlasSidePanelProps) {
@@ -448,6 +454,29 @@ export function AtlasSidePanel({
                 label={s.layers.boundaries.label}
                 desc={s.layers.boundaries.desc}
                 onToggle={() => toggleLayer('boundaries')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="adminBoundaries"
+                active={layers.adminBoundaries}
+                accentClass="border-sky-400/60 bg-sky-400/10"
+                dotClass="bg-sky-400"
+                icon={<MapIcon className="h-4 w-4 text-sky-400" />}
+                label={s.layers.adminBoundaries.label}
+                desc={s.layers.adminBoundaries.desc}
+                badge={
+                  layers.adminBoundaries
+                    ? adminBoundariesLoading
+                      ? s.layers.loading
+                      : adminBoundariesCount > 0
+                        ? s.layers.activeCount(adminBoundariesCount)
+                        : 'ADM1'
+                    : undefined
+                }
+                opacity={layerOpacity.adminBoundaries ?? 0.65}
+                onOpacityChange={(v) => setLayerOpacity('adminBoundaries', v)}
+                onToggle={() => toggleLayer('adminBoundaries')}
                 isRtl={isRtl}
               />
             </LayerGroup>

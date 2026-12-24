@@ -4,13 +4,12 @@ import {
   Filter,
   Globe,
   Layers,
-  Plane,
+  PenTool,
   RotateCcw,
   Ruler,
   Scale,
   Search,
   Settings,
-  Ship,
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -31,10 +30,12 @@ import {PrayerReminderWatcher} from '@/features/atlas/PrayerReminderWatcher';
 import {ProximityAlertBanner} from '@/features/atlas/ProximityAlertBanner';
 import {RadarPlayerBar} from '@/features/atlas/RadarPlayerBar';
 import {RANKING_METRICS, RankingsModal} from '@/features/atlas/RankingsModal';
+import {TerraDrawToolBar, type TerraDrawToolMode} from '@/features/atlas/TerraDrawToolBar';
 import {TrackedFleetWatcher} from '@/features/atlas/TrackedFleetWatcher';
 import {UnifiedSearchPalette} from '@/features/atlas/UnifiedSearchPalette';
 import {
   useActiveSatellitesQuery,
+  useAdminBoundariesQuery,
   useAircraftEnrichmentQuery,
   useCountriesQuery,
   useCountryCamerasQuery,
@@ -100,12 +101,15 @@ export function AtlasPage() {
   const setChoroplethOverlay = useAtlasStore((state) => state.setChoroplethOverlay);
   const measureMode = useAtlasStore((state) => state.measureMode);
   const toggleMeasureMode = useAtlasStore((state) => state.toggleMeasureMode);
+  const drawMode = useAtlasStore((state) => state.drawMode);
+  const toggleDrawMode = useAtlasStore((state) => state.toggleDrawMode);
   const clearSelection = useAtlasStore((state) => state.clearSelection);
   const requestFlyTo = useAtlasStore((state) => state.requestFlyTo);
   const theme = usePreferencesStore((state) => state.theme);
   const hasInspectorSelection = useAtlasStore((state) =>
     Boolean(
       state.selectedCountryCcn3 ||
+        state.selectedAdminRegion ||
         state.selectedAircraft ||
         state.selectedVessel ||
         state.selectedEarthquake ||
@@ -139,6 +143,12 @@ export function AtlasPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
 
+  // Terra Draw interactive drawing toolbar state
+  const [drawToolMode, setDrawToolMode] = useState<TerraDrawToolMode>('polygon');
+  const [drawnFeatures, setDrawnFeatures] = useState<GeoJSON.Feature[]>([]);
+  const [drawClearNonce, setDrawClearNonce] = useState(0);
+  const [drawExportNonce, setDrawExportNonce] = useState(0);
+
   // Live AIS Vessel WebSocket state
   const [vesselStatus, setVesselStatus] = useState<StreamConnectionState>('idle');
   const [vesselStatusNote, setVesselStatusNote] = useState<string | undefined>(undefined);
@@ -166,10 +176,14 @@ export function AtlasPage() {
     return null;
   }, [countriesQuery.byCca3, countriesQuery.byCcn3, countriesQuery.data, selectedCountryCcn3, selectedCountryName]);
 
-  // Radio stations, weather, and public cameras are scoped to the currently selected country
+  // Radio stations, weather, ADM1 boundaries, and public cameras are scoped to the currently selected country
   const selectedCountryRadioQuery = useCountryRadioQuery(selectedCountry?.cca2 ?? null);
   const selectedCountryCamerasQuery = useCountryCamerasQuery(selectedCountry?.cca2 ?? null);
   const selectedCountryWeatherQuery = useCountryWeatherQuery(selectedCountry ?? null);
+  const adminBoundariesQuery = useAdminBoundariesQuery(
+    selectedCountry?.cca3 ?? null,
+    layers.adminBoundaries,
+  );
 
   const aircraftQuery = useLiveAircraftQuery(
     layers.aircraft,
@@ -180,21 +194,22 @@ export function AtlasPage() {
   // Digitraffic open CC BY 4.0 live Baltic AIS vessels (CORS *, ~320 ships with rich metadata)
   const digitrafficQuery = useDigitrafficVesselsQuery(layers.ships, vesselRefreshNonce);
 
-  // Lazy open-source overlay feeds (earthquakes also fetched on country select for proximity alerts)
+  // Lazy open-source overlay feeds (auto-cached in drawMode & ADM1 mode for instant spatial analysis)
+  const analyzeActive = drawMode || layers.adminBoundaries;
   const earthquakesQuery = useEarthquakesQuery(
-    layers.earthquakes || searchOpen || Boolean(selectedCountry),
+    layers.earthquakes || searchOpen || Boolean(selectedCountry) || analyzeActive,
   );
-  const disastersQuery = useDisastersQuery(layers.disasters);
+  const disastersQuery = useDisastersQuery(layers.disasters || analyzeActive);
   const issQuery = useIssQuery(layers.satellites);
   const satellitesQuery = useActiveSatellitesQuery(layers.satellites || searchOpen);
   const rainViewerQuery = useRainViewerQuery(layers.radar);
   const windQuery = useGlobalWindDustQuery(layers.wind);
-  const heritageQuery = useUnescoHeritageQuery(layers.heritage || searchOpen);
+  const heritageQuery = useUnescoHeritageQuery(layers.heritage || searchOpen || analyzeActive);
   const biodiversityQuery = useGbifBiodiversityQuery(layers.biodiversity);
-  const airportsQuery = useMajorAirportsQuery(layers.airports || searchOpen);
-  const portsQuery = useMajorPortsQuery(layers.ports || searchOpen);
+  const airportsQuery = useMajorAirportsQuery(layers.airports || searchOpen || analyzeActive);
+  const portsQuery = useMajorPortsQuery(layers.ports || searchOpen || analyzeActive);
   const cablesQuery = useSubmarineCablesQuery(layers.cables);
-  const powerPlantsQuery = useMajorPowerPlantsQuery(layers.powerPlants || searchOpen);
+  const powerPlantsQuery = useMajorPowerPlantsQuery(layers.powerPlants || searchOpen || analyzeActive);
   const citiesQuery = useWorldCitiesQuery(searchOpen || Boolean(selectedCountry));
 
   // Restore shareable Deep Link URL params once country catalog finishes loading
@@ -551,6 +566,13 @@ export function AtlasPage() {
         windPoints={layers.wind ? (windQuery.data ?? []) : []}
         radarFrame={activeRadarFrame}
         gibsFrame={activeGibsFrame}
+        adminBoundariesGeoJson={
+          layers.adminBoundaries ? (adminBoundariesQuery.data?.geojson ?? null) : null
+        }
+        drawToolMode={drawToolMode}
+        drawClearNonce={drawClearNonce}
+        drawExportNonce={drawExportNonce}
+        onDrawnFeaturesChange={setDrawnFeatures}
         selectedAircraft={liveSelectedAircraft}
         selectedVessel={liveSelectedVessel}
         aircraftRoute={aircraftEnrichmentQuery.data ?? null}
@@ -653,6 +675,8 @@ export function AtlasPage() {
             airportsLoading={airportsQuery.isFetching}
             portsCount={portsQuery.data?.length ?? 0}
             portsLoading={portsQuery.isFetching}
+            adminBoundariesCount={adminBoundariesQuery.data?.count ?? 0}
+            adminBoundariesLoading={adminBoundariesQuery.isFetching}
             onRefreshAircraft={() => setAircraftRefreshNonce(Date.now())}
             onRefreshShips={() => {
               vesselMapRef.current.clear();
@@ -675,6 +699,17 @@ export function AtlasPage() {
             aircraftEnrichmentLoading={aircraftEnrichmentQuery.isFetching}
             earthquakes={earthquakesQuery.data ?? []}
             disasters={disastersQuery.data ?? []}
+            spatialDatasets={{
+              airports: airportsQuery.data ?? [],
+              ports: portsQuery.data ?? [],
+              earthquakes: earthquakesQuery.data ?? [],
+              disasters: disastersQuery.data ?? [],
+              heritage: heritageQuery.data ?? [],
+              powerPlants: powerPlantsQuery.data ?? [],
+              aircraft: aircraftQuery.data ?? [],
+              vessels: mergedVessels,
+              biodiversity: biodiversityQuery.data ?? [],
+            }}
             mapView={mapView}
           />
         </div>
@@ -723,6 +758,34 @@ export function AtlasPage() {
       <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex flex-col items-center gap-2 px-3">
         <ProximityAlertBanner alerts={activeProximityAlerts} language={language} />
         <MeasureToolBar />
+        {drawMode && (
+          <TerraDrawToolBar
+            language={language}
+            activeMode={drawToolMode}
+            onModeChange={setDrawToolMode}
+            features={drawnFeatures}
+            datasets={{
+              airports: airportsQuery.data ?? [],
+              ports: portsQuery.data ?? [],
+              earthquakes: earthquakesQuery.data ?? [],
+              disasters: disastersQuery.data ?? [],
+              heritage: heritageQuery.data ?? [],
+              powerPlants: powerPlantsQuery.data ?? [],
+              aircraft: aircraftQuery.data ?? [],
+              vessels: mergedVessels,
+              biodiversity: biodiversityQuery.data ?? [],
+            }}
+            datasetsLoading={
+              airportsQuery.isFetching ||
+              heritageQuery.isFetching ||
+              earthquakesQuery.isFetching ||
+              powerPlantsQuery.isFetching
+            }
+            onClearAll={() => setDrawClearNonce((n) => n + 1)}
+            onExportGeoJson={() => setDrawExportNonce((n) => n + 1)}
+            onClose={toggleDrawMode}
+          />
+        )}
         <OfflineIndicator />
 
         {layers.satelliteImagery && gibsFrames.length > 0 && (
@@ -796,7 +859,7 @@ export function AtlasPage() {
 
         <AtlasAudioPlayer />
 
-        {!hasInspectorSelection && activePanel === 'none' && !layers.radar && !layers.satelliteImagery && !measureMode && (
+        {!hasInspectorSelection && activePanel === 'none' && !layers.radar && !layers.satelliteImagery && !measureMode && !drawMode && (
           <p className="hidden rounded-md border border-border/70 bg-card/75 px-3 py-1 text-[11px] text-muted-foreground backdrop-blur-md sm:block">
             {s.clickCountryHint}
           </p>
@@ -821,40 +884,19 @@ export function AtlasPage() {
           />
           <div className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
           <DockButton
-            active={layers.aircraft}
-            accentClassName="text-amber-400"
-            count={layers.aircraft && aircraftCount > 0 ? aircraftCount : undefined}
-            onClick={() => {
-              const turningOn = !layers.aircraft;
-              toggleLayer('aircraft');
-              if (turningOn && mapView.zoom < 3.2) {
-                requestFlyTo(10.0, 48.5, 4.8);
-              }
-            }}
-            icon={<Plane className="h-4 w-4" />}
-            label={s.dock.aircraft}
-          />
-          <DockButton
-            active={layers.ships}
-            accentClassName="text-emerald-400"
-            count={layers.ships && mergedVessels.length > 0 ? mergedVessels.length : undefined}
-            onClick={() => {
-              const turningOn = !layers.ships;
-              toggleLayer('ships');
-              if (turningOn && mapView.zoom < 3.5) {
-                requestFlyTo(22.8, 59.8, 5.6);
-              }
-            }}
-            icon={<Ship className="h-4 w-4" />}
-            label={s.dock.ships}
-          />
-          <div className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
-          <DockButton
             active={measureMode}
             accentClassName="text-cyan-400"
             onClick={toggleMeasureMode}
             icon={<Ruler className="h-4 w-4" />}
             label={isRtl ? 'قياس المسافة' : 'Measure'}
+          />
+          <DockButton
+            active={drawMode}
+            accentClassName="text-amber-400"
+            count={drawnFeatures.length > 0 ? drawnFeatures.length : undefined}
+            onClick={toggleDrawMode}
+            icon={<PenTool className="h-4 w-4" />}
+            label={isRtl ? 'رسم' : 'Draw'}
           />
           <DockButton
             active={false}

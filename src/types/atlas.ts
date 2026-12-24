@@ -17,6 +17,7 @@ export type AtlasLayerId =
   | 'heritage'
   | 'biodiversity'
   | 'satelliteImagery'
+  | 'adminBoundaries'
   | 'labels';
 
 export type GibsLayerMode = 'ndvi' | 'snow' | 'truecolor';
@@ -69,6 +70,8 @@ export type InspectorPanelTab =
   | 'onthisday'
   | 'travel'
   | 'economy'
+  | 'food'
+  | 'videos'
   | 'news'
   | 'radio'
   | 'cameras';
@@ -324,6 +327,88 @@ export interface CountryNewsItem {
   timestamp: string;
   url: string;
   sourceName: string;
+  domain?: string | null;
+  imageUrl?: string | null;
+}
+
+export interface MealSummary {
+  id: string;
+  name: string;
+  thumbnail: string;
+  area: string;
+}
+
+export interface MealIngredient {
+  name: string;
+  measure: string;
+}
+
+export interface MealDetail {
+  id: string;
+  name: string;
+  category: string;
+  area: string;
+  instructions: string;
+  thumbnail: string;
+  youtubeUrl: string | null;
+  sourceUrl: string | null;
+  tags: string[];
+  ingredients: MealIngredient[];
+}
+
+export interface CountryMealsResult {
+  areaUsed: string;
+  isFallback: boolean;
+  meals: MealSummary[];
+}
+
+export interface CountryVideoItem {
+  id: string;
+  title: string;
+  description: string;
+  source: 'wikimedia' | 'archive';
+  thumbnailUrl: string | null;
+  playUrl: string;
+  embedUrl: string | null;
+  pageUrl: string;
+  mime: string | null;
+  year: string | null;
+  license: string | null;
+  downloads: number | null;
+}
+
+export interface UniversityItem {
+  name: string;
+  country: string;
+  alphaTwoCode: string;
+  stateProvince: string | null;
+  domain: string | null;
+  website: string | null;
+}
+
+export interface MonthlyClimatePoint {
+  month: number; // 1..12
+  avgMaxC: number;
+  avgMinC: number;
+  avgMeanC: number;
+  totalPrecipMm: number;
+  isBestMonth: boolean;
+}
+
+export interface HealthEducationMetric {
+  id: 'literacy' | 'physicians' | 'healthExpenditure' | 'hospitalBeds' | 'schoolEnrollment';
+  value: number | null;
+  year: string | null;
+  unit: 'percent' | 'per1000';
+}
+
+export interface CountryTimelineEvent {
+  id: string;
+  title: string;
+  date: string;
+  year: string;
+  category: string | null;
+  articleUrl: string | null;
 }
 
 export interface AirportFeature {
@@ -452,11 +537,25 @@ export interface CountryCity {
   isCapital: boolean;
 }
 
+export interface AdminRegionSelection {
+  shapeID: string;
+  shapeName: string;
+  shapeISO: string;
+  countryCcn3: string;
+  countryCca3: string;
+  countryName: string;
+  areaKm2: number;
+  centroid: [number, number]; // [lat, lon]
+  bounds: [[number, number], [number, number]]; // [[minLon, minLat], [maxLon, maxLat]]
+  feature: GeoJSON.Feature;
+}
+
 export type StreamConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
 
 export interface SelectedEntity {
   kind:
     | 'country'
+    | 'adminRegion'
     | 'aircraft'
     | 'vessel'
     | 'station'

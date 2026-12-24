@@ -1,6 +1,7 @@
 import {create} from 'zustand';
 import type {
   ActiveSidePanel,
+  AdminRegionSelection,
   AirportFeature,
   AtlasLayerId,
   BiodiversitySighting,
@@ -57,6 +58,7 @@ interface AtlasState {
   activePanel: ActiveSidePanel;
   selectedCountryCcn3: string | null;
   selectedCountryName: string | null;
+  selectedAdminRegion: AdminRegionSelection | null;
   selectedAircraft: LiveAircraft | null;
   selectedVessel: LiveVessel | null;
   selectedCameraId: string | null;
@@ -79,6 +81,7 @@ interface AtlasState {
   choroplethColorsByCcn3: Record<string, string>;
   measureMode: boolean;
   measurePoints: Array<[number, number]>;
+  drawMode: boolean;
   playingStation: RadioStation | null;
   isRadioPlaying: boolean;
   radioVolume: number;
@@ -104,6 +107,8 @@ interface AtlasState {
   setActivePanel: (panel: ActiveSidePanel) => void;
   togglePanel: (panel: Exclude<ActiveSidePanel, 'none'>) => void;
   selectCountry: (ccn3: string | null, tab?: InspectorPanelTab, fallbackName?: string | null) => void;
+  selectAdminRegion: (region: AdminRegionSelection | null) => void;
+  clearAdminRegion: () => void;
   selectAircraft: (aircraft: LiveAircraft | null) => void;
   selectVessel: (vessel: LiveVessel | null) => void;
   selectCameraId: (cameraId: string | null) => void;
@@ -132,6 +137,8 @@ interface AtlasState {
   removeMeasurePoint: (index: number) => void;
   swapMeasurePoints: () => void;
   clearMeasurePoints: () => void;
+  toggleDrawMode: () => void;
+  setDrawMode: (enabled: boolean) => void;
   playStation: (station: RadioStation) => void;
   toggleRadioPlayback: () => void;
   stopRadio: () => void;
@@ -144,6 +151,7 @@ interface AtlasState {
 const EMPTY_SELECTIONS = {
   selectedCountryCcn3: null,
   selectedCountryName: null,
+  selectedAdminRegion: null,
   selectedAircraft: null,
   selectedVessel: null,
   selectedCameraId: null,
@@ -178,6 +186,7 @@ const BASE_LAYERS: Record<AtlasLayerId, boolean> = {
   heritage: false,
   biodiversity: false,
   satelliteImagery: false,
+  adminBoundaries: false,
 };
 
 export const useAtlasStore = create<AtlasState>()((set) => ({
@@ -191,6 +200,7 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
     heritage: 0.95,
     biodiversity: 0.85,
     satelliteImagery: 0.78,
+    adminBoundaries: 0.65,
   },
   savedPresets: loadSavedPresets(),
   projection: 'mercator',
@@ -210,6 +220,7 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
   choroplethColorsByCcn3: {},
   measureMode: false,
   measurePoints: [],
+  drawMode: false,
   playingStation: null,
   isRadioPlaying: false,
   radioVolume: 0.75,
@@ -217,12 +228,17 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
   fitBoundsTarget: null,
 
   toggleLayer: (layer) =>
-    set((state) => ({
-      layers: {
-        ...state.layers,
-        [layer]: !state.layers[layer],
-      },
-    })),
+    set((state) => {
+      const nextEnabled = !state.layers[layer];
+      return {
+        layers: {
+          ...state.layers,
+          [layer]: nextEnabled,
+        },
+        selectedAdminRegion:
+          layer === 'adminBoundaries' && !nextEnabled ? null : state.selectedAdminRegion,
+      };
+    }),
 
   setLayer: (layer, enabled) =>
     set((state) => ({
@@ -230,6 +246,8 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
         ...state.layers,
         [layer]: enabled,
       },
+      selectedAdminRegion:
+        layer === 'adminBoundaries' && !enabled ? null : state.selectedAdminRegion,
     })),
 
   setLayerOpacity: (layer, opacity) =>
@@ -290,6 +308,13 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
       selectedCountryName: fallbackName,
       inspectorTab: tab,
     }),
+  selectAdminRegion: (selectedAdminRegion) =>
+    set((state) => ({
+      selectedAdminRegion,
+      selectedCountryCcn3: selectedAdminRegion?.countryCcn3 ?? state.selectedCountryCcn3,
+      selectedCountryName: selectedAdminRegion?.countryName ?? state.selectedCountryName,
+    })),
+  clearAdminRegion: () => set({selectedAdminRegion: null}),
 
   selectAircraft: (selectedAircraft) => set({...EMPTY_SELECTIONS, selectedAircraft}),
   selectVessel: (selectedVessel) => set({...EMPTY_SELECTIONS, selectedVessel}),
@@ -336,11 +361,13 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
   toggleMeasureMode: () =>
     set((state) => ({
       measureMode: !state.measureMode,
+      drawMode: !state.measureMode ? false : state.drawMode,
       measurePoints: state.measureMode ? [] : state.measurePoints,
     })),
   setMeasureMode: (measureMode) =>
     set((state) => ({
       measureMode,
+      drawMode: measureMode ? false : state.drawMode,
       measurePoints: measureMode ? state.measurePoints : [],
     })),
   addMeasurePoint: (coord) =>
@@ -365,6 +392,18 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
         : state,
     ),
   clearMeasurePoints: () => set({measurePoints: []}),
+  toggleDrawMode: () =>
+    set((state) => ({
+      drawMode: !state.drawMode,
+      measureMode: !state.drawMode ? false : state.measureMode,
+      measurePoints: !state.drawMode ? [] : state.measurePoints,
+    })),
+  setDrawMode: (drawMode) =>
+    set((state) => ({
+      drawMode,
+      measureMode: drawMode ? false : state.measureMode,
+      measurePoints: drawMode ? [] : state.measurePoints,
+    })),
 
   playStation: (station) => set({playingStation: station, isRadioPlaying: true}),
   toggleRadioPlayback: () =>

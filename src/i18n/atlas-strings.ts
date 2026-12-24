@@ -38,6 +38,7 @@ export interface AtlasStrings {
     heritage: {label: string; desc: string};
     biodiversity: {label: string; desc: string};
     satelliteImagery: {label: string; desc: string};
+    adminBoundaries: {label: string; desc: string};
     basemap: string;
     loading: string;
     activeCount: (n: number) => string;
@@ -66,6 +67,8 @@ export interface AtlasStrings {
       onthisday: string;
       travel: string;
       economy: string;
+      food: string;
+      videos: string;
       news: string;
       radio: string;
       cameras: string;
@@ -299,6 +302,10 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         label: 'Seasonal Satellite Imagery (NASA GIBS)',
         desc: 'Monthly vegetation (NDVI), snow cover & MODIS true color archive.',
       },
+      adminBoundaries: {
+        label: 'Provinces & Regions (ADM1)',
+        desc: 'Sub-national administrative boundaries for the selected country (geoBoundaries).',
+      },
       basemap: 'Basemap Style',
       loading: 'Loading…',
       activeCount: (n) => `${n} loaded`,
@@ -334,6 +341,8 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         onthisday: 'History',
         travel: 'Travel',
         economy: 'Economy',
+        food: 'Cuisine',
+        videos: 'Videos',
         news: 'News',
         radio: 'Radio',
         cameras: 'Cameras',
@@ -568,6 +577,10 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         label: 'الأرشيف الفضائي الموسمي (NASA GIBS)',
         desc: 'خرائط زمنية شهرية للغطاء النباتي والثلجي وصور القمر الحقيقية.',
       },
+      adminBoundaries: {
+        label: 'حدود المحافظات والمناطق (ADM1)',
+        desc: 'التقسيمات الإدارية الداخلية للدولة المحددة عبر geoBoundaries.',
+      },
       basemap: 'نمط الخريطة الأساسية',
       loading: 'جارٍ التحميل…',
       activeCount: (n) => `${n} عنصر`,
@@ -603,6 +616,8 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         onthisday: 'حدث اليوم',
         travel: 'السفر',
         economy: 'الاقتصاد',
+        food: 'الطعام',
+        videos: 'فيديو',
         news: 'الأخبار',
         radio: 'الراديو',
         cameras: 'الكاميرات',

@@ -14,6 +14,9 @@ import {
   fetchMajorPowerPlants,
   fetchSubmarineCables,
 } from '@/services/adapters/infrastructure.adapter';
+import {fetchAdminBoundariesAdm1} from '@/services/adapters/geoboundaries.adapter';
+import {fetchCountryMeals, fetchMealDetail} from '@/services/adapters/food.adapter';
+import {fetchCountryWikiDishes} from '@/services/adapters/food-wiki.adapter';
 import {fetchCountryNews} from '@/services/adapters/news.adapter';
 import {fetchOnThisDayEvents} from '@/services/adapters/onthisday.adapter';
 import {fetchAllWorldCities} from '@/services/adapters/prayer.adapter';
@@ -35,6 +38,11 @@ import {
   fetchGlobalWorldBankRanking,
   type BulkWbIndicatorKey,
 } from '@/services/adapters/rankings.adapter';
+import {fetchCountryMonthlyClimate} from '@/services/adapters/climate.adapter';
+import {fetchCountryHealthEducation} from '@/services/adapters/health-education.adapter';
+import {fetchCountryHistoricalTimeline} from '@/services/adapters/timeline.adapter';
+import {fetchCountryUniversities} from '@/services/adapters/universities.adapter';
+import {fetchCountryVideos} from '@/services/adapters/videos.adapter';
 import {fetchCountryWeatherAndAqi} from '@/services/adapters/weather.adapter';
 import {fetchCountryWikidataProfile} from '@/services/adapters/wikidata.adapter';
 import {fetchGlobalWindAndDustGrid} from '@/services/adapters/wind.adapter';
@@ -444,3 +452,98 @@ export function useCountryFoundingYearsQuery(enabled: boolean) {
     retry: 1,
   });
 }
+
+export function useAdminBoundariesQuery(iso3: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ['atlas', 'admin-boundaries-adm1', iso3?.toUpperCase()],
+    queryFn: ({signal}) => fetchAdminBoundariesAdm1(iso3!, signal),
+    enabled: Boolean(enabled && iso3 && iso3.length === 3),
+    staleTime: 24 * 60 * 60 * 1000,
+    gcTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryMealsQuery(country: CountryProfile | null) {
+  return useQuery({
+    queryKey: ['atlas', 'country-meals', country?.cca2],
+    queryFn: ({signal}) => fetchCountryMeals(country!, signal),
+    enabled: Boolean(country?.cca2),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryWikiDishesQuery(country: CountryProfile | null, language: LanguageMode) {
+  return useQuery({
+    queryKey: ['atlas', 'country-wiki-dishes', country?.cca2, language],
+    queryFn: ({signal}) => fetchCountryWikiDishes(country!, language, signal),
+    enabled: Boolean(country?.cca2),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useMealDetailQuery(mealId: string | null) {
+  return useQuery({
+    queryKey: ['atlas', 'meal-detail', mealId],
+    queryFn: ({signal}) => fetchMealDetail(mealId!, signal),
+    enabled: Boolean(mealId),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryVideosQuery(country: CountryProfile | null) {
+  return useQuery({
+    queryKey: ['atlas', 'country-videos', country?.cca2],
+    queryFn: ({signal}) => fetchCountryVideos(country!.nameCommon, signal),
+    enabled: Boolean(country?.cca2),
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryUniversitiesQuery(iso2: string | null) {
+  return useQuery({
+    queryKey: ['atlas', 'universities', iso2?.toUpperCase()],
+    queryFn: ({signal}) => fetchCountryUniversities(iso2!, signal),
+    enabled: Boolean(iso2),
+    staleTime: Infinity,
+    gcTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryMonthlyClimateQuery(country: CountryProfile | null) {
+  const lat = country?.latlng[0];
+  const lon = country?.latlng[1];
+  return useQuery({
+    queryKey: ['atlas', 'monthly-climate', country?.cca2],
+    queryFn: ({signal}) => fetchCountryMonthlyClimate(lat!, lon!, signal),
+    enabled: Boolean(country && Number.isFinite(lat) && Number.isFinite(lon)),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryHealthEducationQuery(iso2: string | null) {
+  return useQuery({
+    queryKey: ['atlas', 'health-education', iso2?.toUpperCase()],
+    queryFn: ({signal}) => fetchCountryHealthEducation(iso2!, signal),
+    enabled: Boolean(iso2),
+    staleTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryTimelineQuery(country: CountryProfile | null, language: LanguageMode) {
+  return useQuery({
+    queryKey: ['atlas', 'country-timeline', country?.cca2, language],
+    queryFn: ({signal}) => fetchCountryHistoricalTimeline(country!.cca2, language, signal),
+    enabled: Boolean(country?.cca2),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
