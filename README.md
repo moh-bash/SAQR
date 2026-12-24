@@ -4,6 +4,8 @@
 
 > **Architecture:** 100% browser-only, zero custom backend, zero private database, zero server-side proxy, zero embedded API keys, and zero fabricated telemetry.
 
+![cover](./public/saqr-cover.png)
+
 ## Core Features
 
 - **Interactive 2D Map & 3D Globe:** Switch seamlessly between flat Mercator and 3D Globe projections powered by **MapLibre GL JS v6**, with clean antimeridian polygon splitting (no Russia/Fiji horizontal seam artifacts).
