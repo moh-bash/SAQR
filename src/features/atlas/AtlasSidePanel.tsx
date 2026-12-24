@@ -1,5 +1,6 @@
 import {
   Activity,
+  AlertTriangle,
   Anchor,
   BatteryCharging,
   Bell,
@@ -44,6 +45,7 @@ import {useI18n} from '@/hooks/useI18n';
 import {ATLAS_STRINGS} from '@/i18n/atlas-strings';
 import {MAP_STYLE_PRESETS} from '@/lib/map/map-styles';
 import {cn} from '@/lib/utils/cn';
+import {OptionalLayerError} from '@/services/adapters/optional-layers.adapter';
 import {SOURCE_REGISTRY} from '@/services/sources/source-registry';
 import {useAtlasStore} from '@/store/useAtlasStore';
 import {useFavoritesStore} from '@/store/useFavoritesStore';
@@ -99,10 +101,16 @@ interface AtlasSidePanelProps {
   adminBoundariesLoading: boolean;
   waqiCount?: number;
   waqiLoading?: boolean;
+  waqiError?: unknown;
+  onRetryWaqi?: () => void;
   firesCount?: number;
   firesLoading?: boolean;
+  firesError?: unknown;
+  onRetryFires?: () => void;
   evCount?: number;
   evLoading?: boolean;
+  evError?: unknown;
+  onRetryEv?: () => void;
   onRefreshAircraft: () => void;
   onRefreshShips: () => void;
 }
@@ -166,10 +174,16 @@ export function AtlasSidePanel({
   adminBoundariesLoading,
   waqiCount = 0,
   waqiLoading = false,
+  waqiError,
+  onRetryWaqi,
   firesCount = 0,
   firesLoading = false,
+  firesError,
+  onRetryFires,
   evCount = 0,
   evLoading = false,
+  evError,
+  onRetryEv,
   onRefreshAircraft,
   onRefreshShips,
 }: AtlasSidePanelProps) {
@@ -982,6 +996,12 @@ export function AtlasSidePanel({
                       signupUrl="https://aqicn.org/data-platform/token/"
                       isRtl={isRtl}
                     />
+                  ) : layers.waqiAqi && waqiError ? (
+                    <OptionalErrorNotice
+                      error={waqiError}
+                      isRtl={isRtl}
+                      onRetry={onRetryWaqi}
+                    />
                   ) : undefined
                 }
               />
@@ -1015,6 +1035,12 @@ export function AtlasSidePanel({
                       configured={false}
                       signupUrl="https://firms.modaps.eosdis.nasa.gov/api/map_key/"
                       isRtl={isRtl}
+                    />
+                  ) : layers.activeFires && firesError ? (
+                    <OptionalErrorNotice
+                      error={firesError}
+                      isRtl={isRtl}
+                      onRetry={onRetryFires}
                     />
                   ) : undefined
                 }
@@ -1110,6 +1136,12 @@ export function AtlasSidePanel({
                       configured={false}
                       signupUrl="https://openchargemap.org/site/develop/api"
                       isRtl={isRtl}
+                    />
+                  ) : layers.evChargers && evError ? (
+                    <OptionalErrorNotice
+                      error={evError}
+                      isRtl={isRtl}
+                      onRetry={onRetryEv}
                     />
                   ) : undefined
                 }
@@ -1500,6 +1532,64 @@ function LayerGroup({title, children}: {title: string; children: React.ReactNode
   );
 }
 
+function OptionalErrorNotice({
+  error,
+  isRtl,
+  onRetry,
+}: {
+  error: unknown;
+  isRtl: boolean;
+  onRetry?: () => void;
+}) {
+  const isTyped = error instanceof OptionalLayerError;
+  const kind = isTyped ? error.kind : 'network';
+  const retrySec = isTyped ? error.retryAfterSeconds : undefined;
+
+  let text: string;
+  if (kind === 'invalid-key') {
+    text = isRtl
+      ? 'مفتاح API غير صالح أو منتهي الصلاحية. تحقق من متغير البيئة.'
+      : 'Invalid or expired API key. Please verify the environment variable.';
+  } else if (kind === 'rate-limited') {
+    text = retrySec
+      ? isRtl
+        ? `تم بلوغ الحد الأقصى للطلبات. أعد المحاولة بعد ${retrySec} ثانية.`
+        : `Rate limit exceeded. Retry in ${retrySec}s.`
+      : isRtl
+        ? 'تم بلوغ الحد الأقصى للطلبات (quota/429). حاول لاحقاً.'
+        : 'Rate limit or quota exceeded (429). Try again later.';
+  } else {
+    text = isRtl
+      ? 'تعذّر جلب البيانات حالياً. تحقق من الاتصال ثم أعد المحاولة.'
+      : 'Unable to load feed right now. Check connection and retry.';
+  }
+
+  return (
+    <div
+      className={cn(
+        'flex items-start justify-between gap-2 rounded-md border px-2 py-1.5 text-[10px] leading-snug',
+        kind === 'rate-limited'
+          ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+          : 'border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200',
+      )}
+    >
+      <span className="flex items-start gap-1.5">
+        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+        <span>{text}</span>
+      </span>
+      {onRetry && kind !== 'invalid-key' && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="shrink-0 font-semibold underline hover:opacity-80 cursor-pointer"
+        >
+          {isRtl ? 'إعادة' : 'Retry'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function EnvKeyHint({
   envVar,
   configured,
@@ -1516,12 +1606,12 @@ function EnvKeyHint({
   unconfiguredNote?: string;
 }) {
   if (configured) {
-    return (
+    return configuredNote ? (
       <div className="flex items-center gap-1.5 text-[10px] text-emerald-700 dark:text-emerald-300">
         <KeyRound className="h-3 w-3 shrink-0" />
-        <span>{configuredNote ?? (isRtl ? `مربوط عبر ${envVar}` : `Configured via ${envVar}`)}</span>
+        <span>{configuredNote}</span>
       </div>
-    );
+    ) : null;
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-muted-foreground">

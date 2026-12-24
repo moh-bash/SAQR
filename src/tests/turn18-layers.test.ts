@@ -2,8 +2,11 @@ import {describe, expect, it} from 'vitest';
 import {buildGibsMonthlyFrames, GIBS_LAYER_SPECS} from '@/services/adapters/gibs.adapter';
 import {
   buildOwmTileUrl,
+  classifyOptionalLayerMessage,
   KEYLESS_TILE_URLS,
+  OptionalLayerError,
   parseFirmsCsv,
+  parseRetryAfterHeader,
 } from '@/services/adapters/optional-layers.adapter';
 import {SOURCE_REGISTRY} from '@/services/sources/source-registry';
 
@@ -73,5 +76,22 @@ describe('Turn 18 keyless & optional map layers', () => {
       const entry = byId.get(id);
       expect(entry?.authRequirement).toBe('optional-key');
     }
+  });
+
+  it('classifies invalid-key, rate-limited, and Retry-After responses properly', () => {
+    expect(classifyOptionalLayerMessage('Invalid MAP_KEY')).toBe('invalid-key');
+    expect(classifyOptionalLayerMessage('Invalid key')).toBe('invalid-key');
+    expect(classifyOptionalLayerMessage('Over quota: too many requests')).toBe('rate-limited');
+    expect(classifyOptionalLayerMessage('Connection timed out')).toBe('network');
+
+    expect(parseRetryAfterHeader('120')).toBe(120);
+    expect(parseRetryAfterHeader(null)).toBeUndefined();
+    const future = new Date(Date.now() + 65_000).toUTCString();
+    const parsedFuture = parseRetryAfterHeader(future);
+    expect(parsedFuture).toBeGreaterThan(50);
+
+    const err = new OptionalLayerError('rate-limited', '429', {status: 429, retryAfterSeconds: 60});
+    expect(err.kind).toBe('rate-limited');
+    expect(err.retryAfterSeconds).toBe(60);
   });
 });

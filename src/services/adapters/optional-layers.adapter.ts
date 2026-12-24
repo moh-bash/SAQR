@@ -9,6 +9,79 @@ import type {
 } from '@/types/atlas';
 
 /* -------------------------------------------------------------------------- */
+/* Structured Error & Rate-Limit Classification                               */
+/* -------------------------------------------------------------------------- */
+
+export type OptionalLayerErrorKind = 'invalid-key' | 'rate-limited' | 'network';
+
+export class OptionalLayerError extends Error {
+  readonly kind: OptionalLayerErrorKind;
+  readonly status?: number;
+  readonly retryAfterSeconds?: number;
+
+  constructor(
+    kind: OptionalLayerErrorKind,
+    message: string,
+    options?: {status?: number; retryAfterSeconds?: number},
+  ) {
+    super(message);
+    this.name = 'OptionalLayerError';
+    this.kind = kind;
+    this.status = options?.status;
+    this.retryAfterSeconds = options?.retryAfterSeconds;
+  }
+}
+
+export function parseRetryAfterHeader(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  const numeric = Number(trimmed);
+  if (Number.isFinite(numeric) && numeric >= 0) {
+    return Math.ceil(numeric);
+  }
+  const parsedDate = Date.parse(trimmed);
+  if (!Number.isNaN(parsedDate)) {
+    const diffSec = Math.ceil((parsedDate - Date.now()) / 1000);
+    return diffSec > 0 ? diffSec : undefined;
+  }
+  return undefined;
+}
+
+export function classifyOptionalLayerMessage(message: string): OptionalLayerErrorKind {
+  if (/invalid\s*(api\s*)?key|invalid\s*map_key|invalid\s*token|unauthorized|forbidden|bad\s*key/i.test(message)) {
+    return 'invalid-key';
+  }
+  if (/quota|rate\s*limit|exceeded|too\s*many\s*requests|over\s*limit/i.test(message)) {
+    return 'rate-limited';
+  }
+  return 'network';
+}
+
+function classifyHttpResponse(provider: string, res: Response, bodyText = ''): OptionalLayerError {
+  if (res.status === 401 || res.status === 403) {
+    return new OptionalLayerError('invalid-key', `${provider}: invalid or unauthorized API key (${res.status})`, {
+      status: res.status,
+    });
+  }
+  if (res.status === 429) {
+    const retryAfterSeconds = parseRetryAfterHeader(res.headers.get('retry-after'));
+    return new OptionalLayerError('rate-limited', `${provider}: rate limit or quota exceeded (429)`, {
+      status: 429,
+      retryAfterSeconds,
+    });
+  }
+  const textKind = classifyOptionalLayerMessage(bodyText);
+  if (textKind !== 'network') {
+    return new OptionalLayerError(textKind, `${provider}: ${bodyText.slice(0, 120)}`, {
+      status: res.status,
+    });
+  }
+  return new OptionalLayerError('network', `${provider} request failed (${res.status})`, {
+    status: res.status,
+  });
+}
+
+/* -------------------------------------------------------------------------- */
 /* Keyless Static Tile URLs                                                   */
 /* -------------------------------------------------------------------------- */
 
@@ -55,8 +128,16 @@ export async function fetchWaqiStations(
   const latlng = `${south.toFixed(2)},${west.toFixed(2)},${north.toFixed(2)},${east.toFixed(2)}`;
   const url = `https://api.waqi.info/v2/map/bounds/?latlng=${encodeURIComponent(latlng)}&networks=all&token=${encodeURIComponent(token.trim())}`;
   const res = await fetch(url, {signal, mode: 'cors'});
-  if (!res.ok) throw new Error(`WAQI request failed (${res.status})`);
-  const parsed = WaqiResponseSchema.safeParse(await res.json());
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => '');
+    throw classifyHttpResponse('WAQI', res, bodyText);
+  }
+  const raw = (await res.json()) as {status?: string; data?: unknown};
+  if (raw?.status === 'error') {
+    const errMsg = typeof raw.data === 'string' ? raw.data : 'WAQI API error';
+    throw new OptionalLayerError(classifyOptionalLayerMessage(errMsg), `WAQI: ${errMsg}`);
+  }
+  const parsed = WaqiResponseSchema.safeParse(raw);
   if (!parsed.success || parsed.data.status !== 'ok') return [];
 
   const out: WaqiStationPoint[] = [];
@@ -126,8 +207,19 @@ export async function fetchNasaFirmsFires(
 ): Promise<ActiveFirePoint[]> {
   const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${encodeURIComponent(apiKey.trim())}/VIIRS_SNPP_NRT/world/1`;
   const res = await fetch(url, {signal, mode: 'cors'});
-  if (!res.ok) throw new Error(`NASA FIRMS request failed (${res.status})`);
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => '');
+    throw classifyHttpResponse('NASA FIRMS', res, bodyText);
+  }
   const text = await res.text();
+  // NASA FIRMS sometimes returns HTTP 200 with a plain-text error instead of CSV
+  const firstLine = text.trim().split(/\r?\n/)[0] ?? '';
+  if (firstLine && !/latitude/i.test(firstLine)) {
+    const textKind = classifyOptionalLayerMessage(firstLine);
+    if (textKind !== 'network') {
+      throw new OptionalLayerError(textKind, `NASA FIRMS: ${firstLine.slice(0, 120)}`);
+    }
+  }
   return parseFirmsCsv(text, 600);
 }
 
@@ -166,7 +258,10 @@ export async function fetchEvChargers(
     `https://api.openchargemap.io/v3/poi/?output=json&maxresults=180&compact=true&verbose=false` +
     `&boundingbox=${encodeURIComponent(boundingbox)}&key=${encodeURIComponent(apiKey.trim())}`;
   const res = await fetch(url, {signal, mode: 'cors'});
-  if (!res.ok) throw new Error(`OpenChargeMap request failed (${res.status})`);
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => '');
+    throw classifyHttpResponse('OpenChargeMap', res, bodyText);
+  }
   const parsed = EvPoiSchema.safeParse(await res.json());
   if (!parsed.success) return [];
 
@@ -235,6 +330,17 @@ export function openAisStreamWithKey(
     ws.onmessage = (event) => {
       try {
         const payload = JSON.parse(String(event.data)) as Record<string, unknown>;
+        if (typeof payload.error === 'string' && payload.error.trim()) {
+          const errKind = classifyOptionalLayerMessage(payload.error);
+          const label =
+            errKind === 'invalid-key'
+              ? 'AISStream.io: invalid API key'
+              : errKind === 'rate-limited'
+                ? 'AISStream.io: rate limit / quota exceeded'
+                : `AISStream.io: ${payload.error}`;
+          callbacks.onStatus('error', label);
+          return;
+        }
         if (payload.MessageType !== 'PositionReport') return;
         const meta = (payload.MetaData ?? {}) as Record<string, unknown>;
         const msgWrapper = (payload.Message ?? {}) as Record<string, unknown>;

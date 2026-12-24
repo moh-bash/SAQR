@@ -2,6 +2,7 @@ import {Bell, X} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {computeCityPrayerTimes, type ComputedPrayerTimes} from '@/services/adapters/prayer.adapter';
 import {useFavoritesStore} from '@/store/useFavoritesStore';
+import {PRAYER_AUTO_EXPIRE_MS, useNotificationsStore} from '@/store/useNotificationsStore';
 import type {LanguageMode} from '@/types/preferences';
 
 const PRAYER_NAMES_AR: Record<ComputedPrayerTimes['nextPrayer'], string> = {
@@ -70,6 +71,7 @@ export function PrayerReminderWatcher({language}: {language: LanguageMode}) {
   const isRtl = language === 'ar';
   const favoriteCities = useFavoritesStore((s) => s.favoriteCities);
   const prayerReminder = useFavoritesStore((s) => s.prayerReminder);
+  const pushNotification = useNotificationsStore((s) => s.pushNotification);
   const firedKeysRef = useRef<Set<string>>(new Set());
   const [toast, setToast] = useState<ActiveToast | null>(null);
 
@@ -113,6 +115,29 @@ export function PrayerReminderWatcher({language}: {language: LanguageMode}) {
 
           setToast({id: dedupeKey, cityLabel, prayerLabel, minutesRemaining, timeStr});
 
+          pushNotification(
+            {
+              id: `prayer:${dedupeKey}`,
+              kind: 'prayer',
+              entityKey: `city:${city.id}`,
+              title:
+                minutesRemaining > 0
+                  ? isRtl
+                    ? `بقي ${minutesRemaining} د على صلاة ${prayerLabel}`
+                    : `${minutesRemaining}m until ${prayerLabel}`
+                  : isRtl
+                    ? `حان موعد صلاة ${prayerLabel}`
+                    : `${prayerLabel} time now`,
+              detail: `${cityLabel} · ${timeStr}`,
+              createdAt: nowMs,
+              // Auto-remove 15 minutes after the actual prayer/Adhan time
+              expiresAt: item.time.getTime() + PRAYER_AUTO_EXPIRE_MS,
+              flyTo: {lat: city.lat, lon: city.lon, zoom: 7},
+              countryCcn3: city.countryCcn3,
+            },
+            nowMs,
+          );
+
           if (prayerReminder.soundEnabled) {
             playGentlePrayerChime();
           }
@@ -147,7 +172,7 @@ export function PrayerReminderWatcher({language}: {language: LanguageMode}) {
     check();
     const id = window.setInterval(check, 25_000);
     return () => window.clearInterval(id);
-  }, [favoriteCities, isRtl, prayerReminder.browserNotify, prayerReminder.enabled, prayerReminder.leadMinutes, prayerReminder.soundEnabled]);
+  }, [favoriteCities, isRtl, prayerReminder.browserNotify, prayerReminder.enabled, prayerReminder.leadMinutes, prayerReminder.soundEnabled, pushNotification]);
 
   useEffect(() => {
     if (!toast) return;

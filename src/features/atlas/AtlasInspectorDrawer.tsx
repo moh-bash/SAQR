@@ -2,6 +2,8 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  BookOpen,
+  Building2,
   Camera,
   CarFront,
   Check,
@@ -19,6 +21,7 @@ import {
   History,
   Image as ImageIcon,
   Landmark,
+  LayoutGrid,
   Maximize2,
   Minus,
   MoonStar,
@@ -224,23 +227,40 @@ export function AtlasInspectorDrawer({
   const [stationFilter, setStationFilter] = useState('');
   const [cameraFilter, setCameraFilter] = useState('');
   const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
+  const [failedRadioLogos, setFailedRadioLogos] = useState<Set<string>>(() => new Set());
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copiedLink, setCopiedLink] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
+  const [tabsMenuOpen, setTabsMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const tabsMenuRef = useRef<HTMLDivElement | null>(null);
   const tabsScrollRef = useRef<HTMLDivElement | null>(null);
+  const tabHoverScrollRef = useRef<number | null>(null);
+  const contentScrollRef = useRef<HTMLDivElement | null>(null);
   const [tabScrollState, setTabScrollState] = useState({canPrev: false, canNext: false});
 
+  // Always reset scroll position to top when switching country tabs or picking a different country
   useEffect(() => {
-    if (!exportMenuOpen) return;
+    contentScrollRef.current?.scrollTo({top: 0, behavior: 'auto'});
+  }, [tab, selectedCcn3]);
+
+  useEffect(() => {
+    if (!exportMenuOpen && !tabsMenuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (exportMenuOpen && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportMenuOpen(false);
+      }
+      if (tabsMenuOpen && tabsMenuRef.current && !tabsMenuRef.current.contains(target)) {
+        setTabsMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setExportMenuOpen(false);
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+        setTabsMenuOpen(false);
+      }
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -248,7 +268,7 @@ export function AtlasInspectorDrawer({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [exportMenuOpen]);
+  }, [exportMenuOpen, tabsMenuOpen]);
 
   const allCountriesList = useMemo(() => Array.from(countriesByCca3.values()), [countriesByCca3]);
 
@@ -264,12 +284,38 @@ export function AtlasInspectorDrawer({
     );
   }, []);
 
+  const stopTabHoverScroll = useCallback(() => {
+    if (tabHoverScrollRef.current !== null) {
+      window.clearInterval(tabHoverScrollRef.current);
+      tabHoverScrollRef.current = null;
+    }
+  }, []);
+
+  const startTabHoverScroll = useCallback(
+    (direction: 'prev' | 'next') => {
+      stopTabHoverScroll();
+      const sign = isRtl ? -1 : 1;
+      const step = direction === 'next' ? 14 * sign : -14 * sign;
+      tabHoverScrollRef.current = window.setInterval(() => {
+        const el = tabsScrollRef.current;
+        if (!el) return;
+        el.scrollLeft += step;
+        updateTabScrollState();
+      }, 24);
+    },
+    [isRtl, stopTabHoverScroll, updateTabScrollState],
+  );
+
+  useEffect(() => {
+    return () => stopTabHoverScroll();
+  }, [stopTabHoverScroll]);
+
   const scrollTabs = useCallback(
     (direction: 'prev' | 'next') => {
       const el = tabsScrollRef.current;
       if (!el) return;
       const sign = isRtl ? -1 : 1;
-      const delta = direction === 'next' ? 160 * sign : -160 * sign;
+      const delta = direction === 'next' ? 180 * sign : -180 * sign;
       el.scrollBy({left: delta, behavior: 'smooth'});
     },
     [isRtl],
@@ -563,7 +609,7 @@ export function AtlasInspectorDrawer({
   return (
     <aside
       aria-label="Entity inspector"
-      className="pointer-events-auto flex max-h-[calc(100dvh-9rem)] w-[calc(100vw-1.5rem)] max-w-[540px] flex-col overflow-hidden rounded-xl border border-border/90 bg-card/96 text-card-foreground shadow-2xl backdrop-blur-xl sm:w-[500px] lg:w-[540px]"
+      className="pointer-events-auto flex max-h-[calc(100dvh-8.75rem)] w-[calc(100vw-1.5rem)] max-w-[560px] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl sm:w-[520px] lg:w-[560px]"
     >
       {/* Overlay Point / Line Entities (Quake, Disaster, Satellites, Heritage, Biodiversity, Infrastructure) */}
       {hasOverlayEntity && (
@@ -1095,6 +1141,21 @@ export function AtlasInspectorDrawer({
             activeCls: 'text-teal-600 dark:text-teal-400',
           },
           {
+            id: 'books',
+            icon: <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-indigo-500 dark:text-indigo-400',
+          },
+          {
+            id: 'heritage',
+            icon: <Landmark className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-amber-600 dark:text-amber-400',
+          },
+          {
+            id: 'infra',
+            icon: <Building2 className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-cyan-600 dark:text-cyan-400',
+          },
+          {
             id: 'food',
             icon: <UtensilsCrossed className="h-3.5 w-3.5" aria-hidden="true" />,
             activeCls: 'text-amber-500 dark:text-amber-400',
@@ -1125,10 +1186,31 @@ export function AtlasInspectorDrawer({
           },
         ];
 
+        const tabGroups: Array<{label: string; ids: InspectorPanelTab[]}> = [
+          {
+            label: isRtl ? 'الأساسيات' : 'Profile',
+            ids: ['info', 'weather', 'prayer', 'economy'],
+          },
+          {
+            label: isRtl ? 'الثقافة والمعالم' : 'Culture & Places',
+            ids: ['books', 'heritage', 'infra', 'food', 'onthisday', 'videos'],
+          },
+          {
+            label: isRtl ? 'المباشر والسفر' : 'Live & Travel',
+            ids: ['travel', 'news', 'radio', 'cameras'],
+          },
+        ];
+        const tabMetaMap = new Map(tabMeta.map((item) => [item.id, item]));
+
+        const jumpToSection = (sectionId: string) => {
+          const target = contentScrollRef.current?.querySelector(`#${sectionId}`);
+          target?.scrollIntoView({behavior: 'smooth', block: 'start'});
+        };
+
         return (
           <>
-            {/* Compact Single-Row Country Hero Header (overflow kept on inner backdrop so export dropdown never clips!) */}
-            <header className="relative z-30 shrink-0 border-b border-border/80 bg-card px-3.5 py-2.5">
+            {/* Refined Country Hero Header (overflow kept on inner backdrop so export & tab menus never clip) */}
+            <header className="relative z-30 shrink-0 border-b border-border bg-card px-4 py-3">
               {country?.flagPng && (
                 <div
                   aria-hidden="true"
@@ -1138,39 +1220,49 @@ export function AtlasInspectorDrawer({
                     src={country.flagPng}
                     alt=""
                     referrerPolicy="no-referrer"
-                    className="h-full w-full scale-125 object-cover opacity-[0.14] blur-2xl dark:opacity-[0.2]"
+                    className="h-full w-full scale-125 object-cover opacity-[0.12] blur-2xl dark:opacity-[0.18]"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-card via-card/85 to-card/60" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-card via-card/88 to-card/65" />
                 </div>
               )}
 
-              <div className="relative flex items-center justify-between gap-2.5">
-                <div className="flex min-w-0 items-center gap-2.5">
+              <div className="relative flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   {country?.flagPng ? (
                     <img
                       src={country.flagPng}
                       alt={country.flagAlt}
                       referrerPolicy="no-referrer"
-                      className="h-9 w-[54px] shrink-0 rounded-[5px] border border-black/10 object-cover shadow-sm dark:border-white/15"
+                      className="h-11 w-[66px] shrink-0 rounded-lg border border-black/10 object-cover shadow-md dark:border-white/15"
                     />
                   ) : (
-                    <div className="flex h-9 w-[54px] shrink-0 items-center justify-center rounded-[5px] border border-border bg-muted text-muted-foreground">
-                      <Globe2 className="h-4 w-4" />
+                    <div className="flex h-11 w-[66px] shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
+                      <Globe2 className="h-5 w-5" />
                     </div>
                   )}
                   <div className="min-w-0">
-                    <h2
-                      title={country ? `${country.cca2} / ${country.cca3}` : undefined}
-                      className="truncate font-display text-[15px] leading-snug font-bold tracking-tight text-foreground"
-                    >
-                      {country
-                        ? isRtl
-                          ? country.nameArabic
-                          : country.nameCommon
-                        : countriesLoading
-                          ? s.loadingCountry
-                          : selectedCcn3}
-                    </h2>
+                    <div className="flex min-w-0 items-baseline gap-1.5">
+                      <h2
+                        title={country ? `${country.cca2} / ${country.cca3}` : undefined}
+                        className="truncate font-display text-base leading-snug font-bold tracking-tight text-foreground"
+                      >
+                        {country
+                          ? isRtl
+                            ? country.nameArabic
+                            : country.nameCommon
+                          : countriesLoading
+                            ? s.loadingCountry
+                            : selectedCcn3}
+                      </h2>
+                      {country?.cca2 && (
+                        <span
+                          dir="ltr"
+                          className="shrink-0 font-mono text-[10.5px] font-medium text-muted-foreground"
+                        >
+                          {country.cca2}
+                        </span>
+                      )}
+                    </div>
                     {country && (
                       <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[11.5px] leading-tight text-muted-foreground">
                         {resolvedCapital !== '—' && (
@@ -1361,99 +1453,193 @@ export function AtlasInspectorDrawer({
 
             {country && (
               <>
-                {/* Sleek Single-Row Scrollable Underline Section Tabs */}
+                {/* Single-Row Scrollable Underline Tabs + Pinned Grouped "All Tabs" Overview Menu */}
                 <nav
                   aria-label={isRtl ? 'أقسام معلومات الدولة' : 'Country sections'}
-                  className="relative z-20 flex shrink-0 items-center border-b border-border/80 bg-card"
+                  className="relative z-20 flex shrink-0 items-center border-b border-border bg-card"
                 >
-                  {tabScrollState.canPrev && (
-                    <button
-                      type="button"
-                      onClick={() => scrollTabs('prev')}
-                      aria-label={isRtl ? 'الأقسام السابقة' : 'Previous sections'}
-                      className="absolute inset-y-0 start-0 z-10 flex w-7 items-center justify-start bg-gradient-to-r rtl:bg-gradient-to-l from-card via-card/90 to-transparent ps-1 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
-                    >
-                      {isRtl ? (
-                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                    </button>
-                  )}
+                  <div className="relative flex min-w-0 flex-1 items-center">
+                    {tabScrollState.canPrev && (
+                      <button
+                        type="button"
+                        onClick={() => scrollTabs('prev')}
+                        onMouseEnter={() => startTabHoverScroll('prev')}
+                        onMouseLeave={stopTabHoverScroll}
+                        onPointerUp={stopTabHoverScroll}
+                        onBlur={stopTabHoverScroll}
+                        aria-label={isRtl ? 'الأقسام السابقة' : 'Previous sections'}
+                        className="absolute inset-y-0 start-0 z-10 flex w-8 items-center justify-start bg-gradient-to-r rtl:bg-gradient-to-l from-card via-card/95 to-transparent ps-1 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                      >
+                        {isRtl ? (
+                          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    )}
 
-                  <div
-                    ref={tabsScrollRef}
-                    role="tablist"
-                    onScroll={updateTabScrollState}
-                    className="no-scrollbar flex flex-1 items-center gap-0.5 overflow-x-auto px-2"
-                  >
-                    {tabMeta.map((item) => {
-                      const isActive = tab === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={isActive}
-                          onClick={(e) => {
-                            setTab(item.id);
-                            e.currentTarget.scrollIntoView({
-                              inline: 'nearest',
-                              block: 'nearest',
-                              behavior: 'smooth',
-                            });
-                          }}
-                          className={cn(
-                            'group relative inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
-                            isActive
-                              ? 'border-primary text-foreground'
-                              : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
-                          )}
-                        >
-                          <span
+                    <div
+                      ref={tabsScrollRef}
+                      role="tablist"
+                      onScroll={updateTabScrollState}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                        e.preventDefault();
+                        const idx = tabMeta.findIndex((item) => item.id === tab);
+                        if (idx === -1) return;
+                        const moveForward = isRtl ? e.key === 'ArrowLeft' : e.key === 'ArrowRight';
+                        const nextIdx = (idx + (moveForward ? 1 : -1) + tabMeta.length) % tabMeta.length;
+                        setTab(tabMeta[nextIdx].id);
+                      }}
+                      className="no-scrollbar flex flex-1 items-center gap-0.5 overflow-x-auto px-2"
+                    >
+                      {tabMeta.map((item) => {
+                        const isActive = tab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={(e) => {
+                              setTab(item.id);
+                              setTabsMenuOpen(false);
+                              e.currentTarget.scrollIntoView({
+                                inline: 'nearest',
+                                block: 'nearest',
+                                behavior: 'smooth',
+                              });
+                            }}
                             className={cn(
-                              'shrink-0 transition-colors',
+                              'group relative inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 cursor-pointer',
                               isActive
-                                ? item.activeCls
-                                : 'text-muted-foreground group-hover:text-foreground',
+                                ? 'border-primary text-foreground'
+                                : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
                             )}
                           >
-                            {item.icon}
-                          </span>
-                          <span>{s.tabs[item.id]}</span>
-                          {typeof item.count === 'number' && (
                             <span
-                              dir="ltr"
                               className={cn(
-                                'font-mono text-[10px] leading-none tabular-nums',
-                                isActive ? 'text-primary' : 'text-muted-foreground/85',
+                                'shrink-0 transition-colors',
+                                isActive
+                                  ? item.activeCls
+                                  : 'text-muted-foreground group-hover:text-foreground',
                               )}
                             >
-                              {item.count}
+                              {item.icon}
                             </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                            <span>{s.tabs[item.id]}</span>
+                            {typeof item.count === 'number' && (
+                              <span
+                                dir="ltr"
+                                className={cn(
+                                  'font-mono text-[10px] leading-none tabular-nums',
+                                  isActive ? 'text-primary' : 'text-muted-foreground/85',
+                                )}
+                              >
+                                {item.count}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {tabScrollState.canNext && (
+                      <button
+                        type="button"
+                        onClick={() => scrollTabs('next')}
+                        onMouseEnter={() => startTabHoverScroll('next')}
+                        onMouseLeave={stopTabHoverScroll}
+                        onPointerUp={stopTabHoverScroll}
+                        onBlur={stopTabHoverScroll}
+                        aria-label={isRtl ? 'المزيد من الأقسام' : 'More sections'}
+                        className="absolute inset-y-0 end-0 z-10 flex w-8 items-center justify-end bg-gradient-to-l rtl:bg-gradient-to-r from-card via-card/95 to-transparent pe-1 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                      >
+                        {isRtl ? (
+                          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    )}
                   </div>
 
-                  {tabScrollState.canNext && (
+                  {/* Pinned "All Tabs" Quick Switcher Grid Popover */}
+                  <div ref={tabsMenuRef} className="relative shrink-0 border-s border-border bg-card px-1">
                     <button
                       type="button"
-                      onClick={() => scrollTabs('next')}
-                      aria-label={isRtl ? 'المزيد من الأقسام' : 'More sections'}
-                      className="absolute inset-y-0 end-0 z-10 flex w-7 items-center justify-end bg-gradient-to-l rtl:bg-gradient-to-r from-card via-card/90 to-transparent pe-1 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
-                    >
-                      {isRtl ? (
-                        <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      onClick={() => setTabsMenuOpen((prev) => !prev)}
+                      title={isRtl ? 'عرض جميع التبويبات' : 'All tabs menu'}
+                      aria-label={isRtl ? 'عرض جميع التبويبات' : 'All tabs menu'}
+                      aria-expanded={tabsMenuOpen}
+                      className={cn(
+                        'flex h-8 w-8 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 cursor-pointer',
+                        tabsMenuOpen
+                          ? 'bg-primary/15 text-primary'
+                          : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                       )}
+                    >
+                      <LayoutGrid className="h-4 w-4" aria-hidden="true" />
                     </button>
-                  )}
+
+                    {tabsMenuOpen && (
+                      <div className="saqr-scroll overscroll-contain absolute end-0 top-10 z-50 max-h-[min(420px,calc(100dvh-16rem))] w-[min(90vw,340px)] space-y-3 overflow-y-auto rounded-xl border border-border bg-popover p-3.5 shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-border/70 pb-2">
+                          <p className="text-xs font-semibold text-foreground">
+                            {isRtl ? 'التنقل السريع بين الأقسام' : 'Jump to Section'}
+                          </p>
+                          <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                            {tabMeta.length}
+                          </span>
+                        </div>
+                        {tabGroups.map((group) => (
+                          <div key={group.label} className="space-y-1.5">
+                            <p className="text-[10.5px] font-medium text-muted-foreground">
+                              {group.label}
+                            </p>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {group.ids.map((id) => {
+                                const meta = tabMetaMap.get(id);
+                                if (!meta) return null;
+                                const active = tab === id;
+                                return (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => {
+                                      setTab(id);
+                                      setTabsMenuOpen(false);
+                                    }}
+                                    className={cn(
+                                      'flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-start text-xs font-medium transition-colors cursor-pointer',
+                                      active
+                                        ? 'border-primary/60 bg-primary/10 text-foreground'
+                                        : 'border-border/70 bg-background/50 text-foreground/85 hover:border-border hover:bg-accent',
+                                    )}
+                                  >
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                      <span className={cn('shrink-0', active ? meta.activeCls : 'text-muted-foreground')}>
+                                        {meta.icon}
+                                      </span>
+                                      <span className="truncate">{s.tabs[id]}</span>
+                                    </span>
+                                    {typeof meta.count === 'number' && (
+                                      <span dir="ltr" className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                                        {meta.count}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </nav>
 
-                <div className="saqr-scroll flex-1 overflow-y-auto px-5 py-4">
+                <div ref={contentScrollRef} className="saqr-scroll flex-1 overflow-y-auto px-4 py-4 sm:px-5">
                   {/* Tab 1: Complete Country Profile */}
                   {tab === 'info' && (
                     <div className="space-y-4">
@@ -1486,6 +1672,28 @@ export function AtlasInspectorDrawer({
                         />
                       </div>
 
+                      {/* Subtle In-Tab Section Jump Bar */}
+                      <div
+                        aria-label={isRtl ? 'القفز إلى قسم' : 'Jump to section'}
+                        className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-lg border border-border/70 bg-muted/35 p-1"
+                      >
+                        {[
+                          {id: 'country-sec-leadership', label: isRtl ? 'القيادة' : 'Leadership'},
+                          {id: 'country-sec-symbols', label: isRtl ? 'الرموز' : 'Symbols'},
+                          {id: 'country-sec-demographics', label: isRtl ? 'السكان' : 'Demographics'},
+                          {id: 'country-sec-profile', label: isRtl ? 'البيانات' : 'Facts'},
+                        ].map((sec) => (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            onClick={() => jumpToSection(sec.id)}
+                            className="shrink-0 rounded-md px-2.5 py-1 text-[11px] font-medium text-muted-foreground whitespace-nowrap transition-colors hover:bg-card hover:text-foreground hover:shadow-xs cursor-pointer"
+                          >
+                            {sec.label}
+                          </button>
+                        ))}
+                      </div>
+
                       {/* Wikimedia Commons Country Photography Slider */}
                       <CountryPhotoSlider country={country} language={language} />
 
@@ -1510,7 +1718,7 @@ export function AtlasInspectorDrawer({
                       )}
 
                       {/* Leadership & Governance Highlight */}
-                      <section className="space-y-2.5 border-b border-border/70 pb-4">
+                      <section id="country-sec-leadership" className="scroll-mt-3 space-y-2.5 border-b border-border/70 pb-4">
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                           <UserCheck className="h-4 w-4 text-primary" aria-hidden="true" />
                           <span>{s.leadershipSectionTitle}</span>
@@ -1555,18 +1763,22 @@ export function AtlasInspectorDrawer({
                     </section>
 
                     {/* National Symbols, Highest Peak, Lowest Point & Longest Rivers */}
-                    <CountrySymbolsSection
-                      country={country}
-                      language={language}
-                      fallbackCoatOfArms={wd?.coatOfArmsUrl}
-                      fallbackMotto={wd?.motto}
-                    />
+                    <div id="country-sec-symbols" className="scroll-mt-3">
+                      <CountrySymbolsSection
+                        country={country}
+                        language={language}
+                        fallbackCoatOfArms={wd?.coatOfArmsUrl}
+                        fallbackMotto={wd?.motto}
+                      />
+                    </div>
 
                     {/* Population & Demographics Breakdown */}
-                    <CountryDemographicsSection iso2={country.cca2} language={language} />
+                    <div id="country-sec-demographics" className="scroll-mt-3">
+                      <CountryDemographicsSection iso2={country.cca2} language={language} />
+                    </div>
 
                     {/* Detailed Open-Source Profile */}
-                    <section className="space-y-2">
+                    <section id="country-sec-profile" className="scroll-mt-3 space-y-2">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                         <Landmark className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                         <span>{s.profileSectionTitle}</span>
@@ -1689,17 +1901,32 @@ export function AtlasInspectorDrawer({
                       )}
                     </section>
 
-                    {/* UNESCO World Heritage Sites Inside Country */}
-                    <CountryHeritageSection country={country} language={language} />
-
-                    {/* Major Airports, Seaports & Power Plants Inside Country */}
-                    <CountryInfrastructureSection country={country} language={language} />
-
-                    {/* Books & Literature About the Country (Open Library) */}
-                    <CountryBooksSection country={country} language={language} />
-
-                    {/* Shortcuts to this country's live radio stations & public cameras */}
-                    <div className="grid grid-cols-2 gap-2.5">
+                    {/* Balanced 2x4 Shortcuts Grid */}
+                    <div className="grid grid-cols-2 gap-2.5 border-t border-border/70 pt-4">
+                      <button
+                        type="button"
+                        onClick={() => setTab('heritage')}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">{s.tabs.heritage}</p>
+                          <p className="text-[10.5px] text-muted-foreground">UNESCO</p>
+                        </div>
+                        <Landmark className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('infra')}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-cyan-500/40 hover:bg-cyan-500/10 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">{s.tabs.infra}</p>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            {isRtl ? 'مطارات · موانئ · طاقة' : 'Air · Sea · Power'}
+                          </p>
+                        </div>
+                        <Building2 className="h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => setTab('radio')}
@@ -1728,18 +1955,14 @@ export function AtlasInspectorDrawer({
                       </button>
                       <button
                         type="button"
-                        onClick={() => useAtlasStore.getState().toggleLayer('adminBoundaries')}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-sky-500/40 hover:bg-sky-500/10 cursor-pointer"
+                        onClick={() => setTab('books')}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-indigo-500/40 hover:bg-indigo-500/10 cursor-pointer"
                       >
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-foreground">
-                            {isRtl ? 'حدود المحافظات' : 'Provinces (ADM1)'}
-                          </p>
-                          <p className="text-[10.5px] text-muted-foreground">
-                            geoBoundaries
-                          </p>
+                          <p className="text-xs font-semibold text-foreground">{s.tabs.books}</p>
+                          <p className="text-[10.5px] text-muted-foreground">Open Library</p>
                         </div>
-                        <MapIcon className="h-4 w-4 shrink-0 text-sky-500 dark:text-sky-400" aria-hidden="true" />
+                        <BookOpen className="h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -1757,17 +1980,30 @@ export function AtlasInspectorDrawer({
                       <button
                         type="button"
                         onClick={() => setTab('videos')}
-                        className="col-span-2 flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 cursor-pointer"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 cursor-pointer"
                       >
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-foreground">{s.tabs.videos}</p>
                           <p className="text-[10.5px] text-muted-foreground">
-                            {isRtl
-                              ? 'Wikimedia · Internet Archive · بحث YouTube الذكي'
-                              : 'Wikimedia · Internet Archive · YouTube Search'}
+                            {isRtl ? 'وثائقي · يوتيوب' : 'Docs · YouTube'}
                           </p>
                         </div>
                         <Video className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => useAtlasStore.getState().toggleLayer('adminBoundaries')}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-start transition-colors hover:border-sky-500/40 hover:bg-sky-500/10 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">
+                            {isRtl ? 'حدود المحافظات' : 'Provinces (ADM1)'}
+                          </p>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            geoBoundaries
+                          </p>
+                        </div>
+                        <MapIcon className="h-4 w-4 shrink-0 text-sky-500 dark:text-sky-400" aria-hidden="true" />
                       </button>
                     </div>
 
@@ -1966,6 +2202,21 @@ export function AtlasInspectorDrawer({
                   </div>
                 )}
 
+                {/* Dedicated Tab: Books & Literature (Open Library) */}
+                {tab === 'books' && (
+                  <CountryBooksSection country={country} language={language} standalone />
+                )}
+
+                {/* Dedicated Tab: UNESCO World Heritage Sites */}
+                {tab === 'heritage' && (
+                  <CountryHeritageSection country={country} language={language} standalone />
+                )}
+
+                {/* Dedicated Tab: Airports, Seaports & Power Plants */}
+                {tab === 'infra' && (
+                  <CountryInfrastructureSection country={country} language={language} standalone />
+                )}
+
                 {/* Tab: Traditional Cuisine & Recipes (TheMealDB) */}
                 {tab === 'food' && (
                   <CountryFoodTab country={country} language={language} />
@@ -2018,58 +2269,101 @@ export function AtlasInspectorDrawer({
                       </p>
                     )}
 
-                    <ul className="space-y-1.5">
+                    <ul className="space-y-2">
                       {filteredStations.map((st) => {
                         const isCurrent = playingStation?.stationuuid === st.stationuuid;
+                        const hasLogo = Boolean(
+                          st.favicon &&
+                            /^https?:\/\//i.test(st.favicon.trim()) &&
+                            !failedRadioLogos.has(st.stationuuid),
+                        );
+                        const metaLine = [
+                          st.state || st.language,
+                          st.codec ? st.codec.toUpperCase() : '',
+                          st.bitrate > 0 ? `${st.bitrate} kbps` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+
                         return (
                           <li
                             key={st.stationuuid}
                             className={cn(
-                              'flex items-center gap-2.5 rounded-md border p-2.5 transition-colors',
+                              'group flex items-center gap-3 rounded-xl border p-2.5 transition-all',
                               isCurrent
-                                ? 'border-primary bg-accent'
-                                : 'border-border bg-background/40 hover:bg-accent/60',
+                                ? 'border-primary/60 bg-primary/8 shadow-xs'
+                                : 'border-border/80 bg-card/65 hover:border-border hover:bg-accent/50',
                             )}
                           >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                isCurrent ? toggleRadioPlayback() : playStation(st)
-                              }
-                              aria-label={isCurrent && isRadioPlaying ? s.pause : s.play}
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
-                            >
-                              {isCurrent && isRadioPlaying ? (
-                                <Pause className="h-3.5 w-3.5" />
+                            {/* Station Logo with clean fallback */}
+                            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/70 bg-muted/70">
+                              {hasLogo ? (
+                                <img
+                                  src={st.favicon}
+                                  alt=""
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  onError={() =>
+                                    setFailedRadioLogos((prev) => {
+                                      const next = new Set(prev);
+                                      next.add(st.stationuuid);
+                                      return next;
+                                    })
+                                  }
+                                  className="h-full w-full object-contain bg-white/90 p-0.5 dark:bg-slate-900/60"
+                                />
                               ) : (
-                                <Play className="h-3.5 w-3.5" />
+                                <Radio className="h-4 w-4 text-cyan-600/80 dark:text-cyan-400/80" aria-hidden="true" />
                               )}
-                            </button>
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-medium text-foreground">
+                            </div>
+
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <p
+                                className={cn(
+                                  'truncate text-xs font-semibold leading-snug',
+                                  isCurrent ? 'text-primary' : 'text-foreground',
+                                )}
+                              >
                                 {st.name}
                               </p>
-                              <p className="truncate text-[11px] text-muted-foreground">
-                                {[
-                                  st.state || st.language,
-                                  st.codec,
-                                  st.bitrate > 0 ? `${st.bitrate} kbps` : '',
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ') || 'Radio stream'}
+                              <p className="truncate text-[10.5px] text-muted-foreground">
+                                {metaLine || (isRtl ? 'بث إذاعي مباشر' : 'Live radio stream')}
                               </p>
                             </div>
-                            {st.homepage && (
-                              <a
-                                href={st.homepage}
-                                target="_blank"
-                                rel="noreferrer"
-                                aria-label="Station website"
-                                className="p-1 text-muted-foreground hover:text-foreground"
+
+                            <div className="flex shrink-0 items-center gap-1">
+                              {st.homepage && (
+                                <a
+                                  href={st.homepage}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title={isRtl ? 'موقع المحطة' : 'Station website'}
+                                  aria-label={isRtl ? 'موقع المحطة' : 'Station website'}
+                                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                                >
+                                  <ArrowUpRight className="h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isCurrent ? toggleRadioPlayback() : playStation(st)
+                                }
+                                aria-label={isCurrent && isRadioPlaying ? s.pause : s.play}
+                                className={cn(
+                                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer',
+                                  isCurrent && isRadioPlaying
+                                    ? 'bg-primary text-primary-foreground shadow-xs'
+                                    : 'bg-primary/12 text-primary hover:bg-primary hover:text-primary-foreground',
+                                )}
                               >
-                                <ArrowUpRight className="h-3.5 w-3.5 rtl:-scale-x-100" />
-                              </a>
-                            )}
+                                {isCurrent && isRadioPlaying ? (
+                                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                              </button>
+                            </div>
                           </li>
                         );
                       })}
@@ -2257,14 +2551,14 @@ function StatTile({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-border/80 bg-muted/35 p-3">
+    <div className="rounded-xl border border-border/80 bg-muted/30 p-3">
       <div className="flex items-center justify-between gap-1.5">
         <p className="truncate text-[11px] font-medium text-muted-foreground">{label}</p>
         {icon}
       </div>
       <p
         dir="ltr"
-        className="mt-1.5 truncate font-mono text-[15px] font-bold tracking-tight text-foreground tabular-nums text-start rtl:text-end"
+        className="mt-1.5 truncate font-mono text-[16px] font-bold tracking-tight text-foreground tabular-nums text-start rtl:text-end"
       >
         {value}
       </p>

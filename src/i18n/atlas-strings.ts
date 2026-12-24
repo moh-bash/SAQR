@@ -77,6 +77,9 @@ export interface AtlasStrings {
       onthisday: string;
       travel: string;
       economy: string;
+      books: string;
+      heritage: string;
+      infra: string;
       food: string;
       videos: string;
       news: string;
@@ -391,6 +394,9 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         onthisday: 'History',
         travel: 'Travel',
         economy: 'Economy',
+        books: 'Books',
+        heritage: 'Heritage',
+        infra: 'Ports & Airports',
         food: 'Cuisine',
         videos: 'Videos',
         news: 'News',
@@ -706,6 +712,9 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
         onthisday: 'حدث اليوم',
         travel: 'السفر',
         economy: 'الاقتصاد',
+        books: 'الكتب',
+        heritage: 'التراث',
+        infra: 'المطارات والموانئ',
         food: 'الطعام',
         videos: 'فيديو',
         news: 'الأخبار',

@@ -27,6 +27,7 @@ import {GibsPlayerBar} from '@/features/atlas/GibsPlayerBar';
 import {GibsSwipeOverlay} from '@/features/atlas/GibsSwipeOverlay';
 import {MapLegendBadge} from '@/features/atlas/MapLegendBadge';
 import {MeasureToolBar} from '@/features/atlas/MeasureToolBar';
+import {NotificationsPopover} from '@/features/atlas/NotificationsPopover';
 import {PrayerReminderWatcher} from '@/features/atlas/PrayerReminderWatcher';
 import {ProximityAlertBanner} from '@/features/atlas/ProximityAlertBanner';
 import {RadarPlayerBar} from '@/features/atlas/RadarPlayerBar';
@@ -72,6 +73,8 @@ import {openAisStreamWithKey} from '@/services/adapters/optional-layers.adapter'
 import {repropagateSatellites} from '@/services/adapters/satellite.adapter';
 import {openVesselStream} from '@/services/adapters/vessels.service';
 import {useAtlasStore} from '@/store/useAtlasStore';
+import {useFavoritesStore} from '@/store/useFavoritesStore';
+import {useNotificationsStore} from '@/store/useNotificationsStore';
 import {usePreferencesStore} from '@/store/usePreferencesStore';
 import type {GibsLayerMode, LiveVessel, SatelliteState, StreamConnectionState, TimeWindowFilter} from '@/types/atlas';
 
@@ -556,6 +559,37 @@ export function AtlasPage() {
     [selectedCountry, selectedCountryWeatherQuery.data, earthquakesQuery.data, disastersQuery.data],
   );
 
+  const favoriteCountries = useFavoritesStore((state) => state.favoriteCountries);
+  const pushNotification = useNotificationsStore((state) => state.pushNotification);
+
+  useEffect(() => {
+    if (!selectedCountry || activeProximityAlerts.length === 0) return;
+    const isFav = favoriteCountries.some(
+      (c) => c.cca2.toUpperCase() === selectedCountry.cca2.toUpperCase(),
+    );
+    if (!isFav) return;
+    const nowMs = Date.now();
+    for (const alert of activeProximityAlerts) {
+      pushNotification(
+        {
+          id: `place:${selectedCountry.cca2.toUpperCase()}:${alert.id}`,
+          kind: 'place',
+          entityKey: `country:${selectedCountry.cca2.toUpperCase()}`,
+          title: isRtl ? alert.titleAr : alert.titleEn,
+          detail: isRtl ? alert.detailAr : alert.detailEn,
+          createdAt: nowMs,
+          expiresAt: nowMs + 6 * 60 * 60_000,
+          flyTo:
+            typeof alert.lat === 'number' && typeof alert.lon === 'number'
+              ? {lat: alert.lat, lon: alert.lon, zoom: 6.5}
+              : {lat: selectedCountry.latlng[0], lon: selectedCountry.latlng[1], zoom: 4.8},
+          countryCcn3: selectedCountry.ccn3,
+        },
+        nowMs,
+      );
+    }
+  }, [activeProximityAlerts, favoriteCountries, isRtl, pushNotification, selectedCountry]);
+
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-background text-foreground">
       {/* Full-screen Interactive World Map */}
@@ -645,6 +679,9 @@ export function AtlasPage() {
           {/* Favorites Quick-Access Popover */}
           <FavoritesPopover language={language} />
 
+          {/* Smart Notifications Center */}
+          <NotificationsPopover language={language} />
+
           {/* Compact PWA Install Button (only visible when installable) */}
           <PWAInstallButton compact />
         </div>
@@ -693,10 +730,16 @@ export function AtlasPage() {
             adminBoundariesLoading={adminBoundariesQuery.isFetching}
             waqiCount={waqiQuery.data?.length ?? 0}
             waqiLoading={waqiQuery.isFetching}
+            waqiError={waqiQuery.error}
+            onRetryWaqi={() => void waqiQuery.refetch()}
             firesCount={activeFiresQuery.data?.length ?? 0}
             firesLoading={activeFiresQuery.isFetching}
+            firesError={activeFiresQuery.error}
+            onRetryFires={() => void activeFiresQuery.refetch()}
             evCount={evChargersQuery.data?.length ?? 0}
             evLoading={evChargersQuery.isFetching}
+            evError={evChargersQuery.error}
+            onRetryEv={() => void evChargersQuery.refetch()}
             onRefreshAircraft={() => setAircraftRefreshNonce(Date.now())}
             onRefreshShips={() => {
               vesselMapRef.current.clear();

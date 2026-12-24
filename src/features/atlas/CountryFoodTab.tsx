@@ -16,7 +16,6 @@ import {
   useCountryWikiDishesQuery,
   useMealDetailQuery,
 } from '@/hooks/useAtlasData';
-import {cn} from '@/lib/utils/cn';
 import type {CountryProfile} from '@/types/atlas';
 
 interface CountryFoodTabProps {
@@ -24,17 +23,13 @@ interface CountryFoodTabProps {
   language: 'en' | 'ar';
 }
 
-type FoodSourceTab = 'wiki' | 'mealdb';
-
 export function CountryFoodTab({country, language}: CountryFoodTabProps) {
   const isRtl = language === 'ar';
-  const [sourceTab, setSourceTab] = useState<FoodSourceTab | null>(null);
   const [selectedMealId, setSelectedMealId] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [checkedIngredients, setCheckedIngredients] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    setSourceTab(null);
     setSelectedMealId(null);
     setFilter('');
     setCheckedIngredients({});
@@ -50,15 +45,7 @@ export function CountryFoodTab({country, language}: CountryFoodTabProps) {
 
   const wikiDishes = wikiQuery.data ?? [];
   const mealDbDishes = mealsQuery.data?.meals ?? [];
-
-  // Smart default: prefer Wikipedia when TheMealDB only has a regional fallback (e.g. Syria/Lebanon/Saudi/Jordan)
-  const effectiveTab: FoodSourceTab = useMemo(() => {
-    if (sourceTab) return sourceTab;
-    if (mealsQuery.data?.isFallback && wikiDishes.length > 0) return 'wiki';
-    if (mealsQuery.data && mealDbDishes.length > 0) return 'mealdb';
-    if (wikiDishes.length > 0) return 'wiki';
-    return 'mealdb';
-  }, [sourceTab, mealsQuery.data, wikiDishes.length, mealDbDishes.length]);
+  const totalCount = wikiDishes.length + mealDbDishes.length;
 
   const filteredMeals = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -222,68 +209,24 @@ export function CountryFoodTab({country, language}: CountryFoodTabProps) {
     );
   }
 
+  const anyLoading = wikiQuery.isLoading || mealsQuery.isLoading;
+  const bothEmpty =
+    !anyLoading && filteredWikiDishes.length === 0 && filteredMeals.length === 0;
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
           <UtensilsCrossed className="h-4 w-4 text-amber-500 dark:text-amber-400" aria-hidden="true" />
           <span>{isRtl ? 'المطبخ والأطباق التقليدية' : 'Traditional Cuisine'}</span>
         </div>
         <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
-          {effectiveTab === 'wiki' ? wikiDishes.length : mealDbDishes.length}{' '}
-          {isRtl ? 'طبق' : 'dishes'}
+          {anyLoading && totalCount === 0 ? '…' : `${totalCount} ${isRtl ? 'طبق' : 'dishes'}`}
         </span>
       </div>
 
-      {/* Dual Source Switcher: Wikipedia Traditional Cuisine & TheMealDB Recipes */}
-      <div className="grid grid-cols-2 gap-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            setSourceTab('wiki');
-            setFilter('');
-          }}
-          className={cn(
-            'flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium transition-colors cursor-pointer',
-            effectiveTab === 'wiki'
-              ? 'border-amber-500/60 bg-amber-500/12 text-foreground'
-              : 'border-border/70 bg-background/50 text-muted-foreground hover:bg-accent hover:text-foreground',
-          )}
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
-            <span className="truncate">{isRtl ? 'أطباق محلية (Wikipedia)' : 'Local Dishes (Wiki)'}</span>
-          </span>
-          <span dir="ltr" className="font-mono text-[10px] tabular-nums opacity-80">
-            {wikiQuery.isLoading ? '…' : wikiDishes.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSourceTab('mealdb');
-            setFilter('');
-          }}
-          className={cn(
-            'flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium transition-colors cursor-pointer',
-            effectiveTab === 'mealdb'
-              ? 'border-sky-500/60 bg-sky-500/12 text-foreground'
-              : 'border-border/70 bg-background/50 text-muted-foreground hover:bg-accent hover:text-foreground',
-          )}
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <ChefHat className="h-3.5 w-3.5 shrink-0 text-sky-500" aria-hidden="true" />
-            <span className="truncate">{isRtl ? 'وصفات (TheMealDB)' : 'Recipes (MealDB)'}</span>
-          </span>
-          <span dir="ltr" className="font-mono text-[10px] tabular-nums opacity-80">
-            {mealsQuery.isLoading ? '…' : mealDbDishes.length}
-          </span>
-        </button>
-      </div>
-
-      {/* Filter Input */}
-      {(effectiveTab === 'wiki' ? wikiDishes.length : mealDbDishes.length) > 4 && (
+      {/* Unified Filter Input */}
+      {totalCount > 4 && (
         <div className="relative">
           <Search
             className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground start-2.5"
@@ -293,15 +236,25 @@ export function CountryFoodTab({country, language}: CountryFoodTabProps) {
             type="text"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder={isRtl ? 'ابحث عن طبق…' : 'Filter dishes…'}
+            placeholder={isRtl ? 'ابحث في جميع الأطباق والوصفات…' : 'Filter all dishes & recipes…'}
             className="h-8 w-full rounded-lg border border-border bg-background/70 pe-3 ps-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
           />
         </div>
       )}
 
-      {/* SOURCE 1: Wikipedia Traditional Cuisine */}
-      {effectiveTab === 'wiki' && (
-        <>
+      {/* Unified Single Scroll List — Section 1: Wikipedia Traditional Cuisine */}
+      {(wikiQuery.isLoading || filteredWikiDishes.length > 0) && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-1.5">
+            <h3 className="flex items-center gap-1.5 text-[11.5px] font-semibold text-foreground">
+              <BookOpen className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+              <span>{isRtl ? 'المصدر: ويكيبيديا (أطباق محلية موثقة)' : 'Source: Wikipedia Traditional Dishes'}</span>
+            </h3>
+            <span dir="ltr" className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+              {wikiQuery.isLoading ? '…' : filteredWikiDishes.length}
+            </span>
+          </div>
+
           {wikiQuery.isLoading && (
             <div className="space-y-2.5">
               {[1, 2, 3].map((i) => (
@@ -314,14 +267,6 @@ export function CountryFoodTab({country, language}: CountryFoodTabProps) {
                 </div>
               ))}
             </div>
-          )}
-
-          {!wikiQuery.isLoading && filteredWikiDishes.length === 0 && (
-            <p className="py-8 text-center text-xs text-muted-foreground">
-              {isRtl
-                ? 'لا توجد أطباق موثقة في تصنيف ويكيبيديا لهذه الدولة حالياً.'
-                : 'No documented traditional dishes found in Wikipedia for this country.'}
-            </p>
           )}
 
           {filteredWikiDishes.length > 0 && (
@@ -370,18 +315,22 @@ export function CountryFoodTab({country, language}: CountryFoodTabProps) {
               ))}
             </div>
           )}
-
-          <p className="border-t border-border pt-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
-            {isRtl
-              ? 'المصدر: Wikipedia Traditional Cuisine API (صور وأوصاف موثقة للأطباق الوطنية).'
-              : 'Source: Wikipedia Traditional Cuisine API (photos & concise dish descriptions).'}
-          </p>
-        </>
+        </section>
       )}
 
-      {/* SOURCE 2: TheMealDB Recipes */}
-      {effectiveTab === 'mealdb' && (
-        <>
+      {/* Unified Single Scroll List — Section 2: TheMealDB Recipes */}
+      {(mealsQuery.isLoading || mealsQuery.isError || filteredMeals.length > 0) && (
+        <section className="space-y-2.5 pt-1">
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-1.5">
+            <h3 className="flex items-center gap-1.5 text-[11.5px] font-semibold text-foreground">
+              <ChefHat className="h-3.5 w-3.5 text-sky-500" aria-hidden="true" />
+              <span>{isRtl ? 'المصدر: TheMealDB (وصفات وطريقة تحضير)' : 'Source: TheMealDB Recipes'}</span>
+            </h3>
+            <span dir="ltr" className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+              {mealsQuery.isLoading ? '…' : filteredMeals.length}
+            </span>
+          </div>
+
           {mealsQuery.data?.isFallback && (
             <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
               {isRtl
@@ -404,16 +353,10 @@ export function CountryFoodTab({country, language}: CountryFoodTabProps) {
           )}
 
           {mealsQuery.isError && (
-            <p className="py-8 text-center text-xs text-rose-500 dark:text-rose-400">
+            <p className="py-4 text-center text-xs text-rose-500 dark:text-rose-400">
               {isRtl
                 ? 'تعذر الوصول إلى قاعدة بيانات الأطباق (TheMealDB) حالياً.'
                 : 'Could not reach TheMealDB right now.'}
-            </p>
-          )}
-
-          {!mealsQuery.isLoading && !mealsQuery.isError && filteredMeals.length === 0 && (
-            <p className="py-8 text-center text-xs text-muted-foreground">
-              {isRtl ? 'لا توجد أطباق مطابقة للبحث.' : 'No dishes match your filter.'}
             </p>
           )}
 
@@ -449,14 +392,26 @@ export function CountryFoodTab({country, language}: CountryFoodTabProps) {
               ))}
             </div>
           )}
-
-          <p className="border-t border-border pt-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
-            {isRtl
-              ? 'المصدر: TheMealDB Open Recipe API. اضغط على أي طبق لعرض المكونات وطريقة التحضير.'
-              : 'Source: TheMealDB Open Recipe API. Click any dish for ingredients & instructions.'}
-          </p>
-        </>
+        </section>
       )}
+
+      {bothEmpty && (
+        <p className="py-8 text-center text-xs text-muted-foreground">
+          {filter.trim()
+            ? isRtl
+              ? 'لا توجد أطباق مطابقة للبحث.'
+              : 'No dishes match your filter.'
+            : isRtl
+              ? 'لا تتوفر أطباق موثقة لهذه الدولة حالياً.'
+              : 'No documented traditional dishes found for this country.'}
+        </p>
+      )}
+
+      <p className="border-t border-border pt-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
+        {isRtl
+          ? 'المصادر المدمجة في قائمة واحدة: Wikipedia Traditional Cuisine و TheMealDB. اضغط على أي وصفة من TheMealDB لعرض المكونات وطريقة التحضير.'
+          : 'Combined in one list from Wikipedia Traditional Cuisine and TheMealDB. Click any TheMealDB dish for ingredients & instructions.'}
+      </p>
     </div>
   );
 }

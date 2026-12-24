@@ -439,9 +439,11 @@ export function CountryDemographicsSection({
 export function CountryHeritageSection({
   country,
   language,
+  standalone = false,
 }: {
   country: CountryProfile;
   language: 'en' | 'ar';
+  standalone?: boolean;
 }) {
   const isRtl = language === 'ar';
   const query = useUnescoHeritageQuery(true);
@@ -458,11 +460,26 @@ export function CountryHeritageSection({
   }, [query.data, country.cca2]);
 
   if (!query.isLoading && sites.length === 0) {
-    return null;
+    if (!standalone) return null;
+    return (
+      <div className="space-y-2 py-8 text-center">
+        <Landmark className="mx-auto h-7 w-7 text-muted-foreground/45" aria-hidden="true" />
+        <p className="text-xs font-medium text-foreground">
+          {isRtl
+            ? 'لا توجد مواقع تراث عالمي مسجلة'
+            : 'No UNESCO World Heritage sites listed'}
+        </p>
+        <p className="mx-auto max-w-[260px] text-[11px] leading-relaxed text-muted-foreground">
+          {isRtl
+            ? `لم يتم العثور على معالم مدرجة ضمن قائمة اليونسكو لـ ${country.nameArabic} في قاعدة البيانات الحالية.`
+            : `No inscribed UNESCO sites were matched for ${country.nameCommon} in the current dataset.`}
+        </p>
+      </div>
+    );
   }
 
   return (
-    <section className="space-y-2.5 border-t border-border/70 pt-4">
+    <section className={cn('space-y-3', !standalone && 'border-t border-border/70 pt-4')}>
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className="flex items-center gap-1.5 font-semibold text-foreground">
           <Landmark className="h-4 w-4 text-amber-500" aria-hidden="true" />
@@ -475,12 +492,17 @@ export function CountryHeritageSection({
 
       {query.isLoading ? (
         <div className="space-y-2">
-          {[1, 2].map((i) => (
+          {[1, 2, 3].map((i) => (
             <div key={i} className="h-20 animate-pulse rounded-xl bg-muted" />
           ))}
         </div>
       ) : (
-        <ul className="saqr-scroll max-h-80 space-y-2 overflow-y-auto pe-1">
+        <ul
+          className={cn(
+            'space-y-2.5',
+            !standalone && 'saqr-scroll max-h-80 overflow-y-auto pe-1',
+          )}
+        >
           {sites.map((site) => {
             const title = (isRtl && site.nameAr) || site.nameEn;
             const desc = (isRtl && site.descriptionAr) || site.descriptionEn || '';
@@ -588,9 +610,11 @@ type InfraListItem =
 export function CountryInfrastructureSection({
   country,
   language,
+  standalone = false,
 }: {
   country: CountryProfile;
   language: 'en' | 'ar';
+  standalone?: boolean;
 }) {
   const isRtl = language === 'ar';
   const [filter, setFilter] = useState<InfraTab>('all');
@@ -698,7 +722,22 @@ export function CountryInfrastructureSection({
   }, [airports, ports, plants, filter, isRtl]);
 
   if (!loading && totalCount === 0) {
-    return null;
+    if (!standalone) return null;
+    return (
+      <div className="space-y-2 py-8 text-center">
+        <Building2 className="mx-auto h-7 w-7 text-muted-foreground/45" aria-hidden="true" />
+        <p className="text-xs font-medium text-foreground">
+          {isRtl
+            ? 'لا توجد منشآت كبرى مطابقة'
+            : 'No major infrastructure found'}
+        </p>
+        <p className="mx-auto max-w-[260px] text-[11px] leading-relaxed text-muted-foreground">
+          {isRtl
+            ? `لم يتم العثور على مطارات أو موانئ أو محطات طاقة كبرى داخل حدود ${country.nameArabic} في الطبقات المفتوحة الحالية.`
+            : `No major airports, seaports, or power plants were matched inside ${country.nameCommon}.`}
+        </p>
+      </div>
+    );
   }
 
   const handleOpenItem = (item: InfraListItem) => {
@@ -725,7 +764,7 @@ export function CountryInfrastructureSection({
   ];
 
   return (
-    <section className="space-y-2.5 border-t border-border/70 pt-4">
+    <section className={cn('space-y-3', !standalone && 'border-t border-border/70 pt-4')}>
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className="flex items-center gap-1.5 font-semibold text-foreground">
           <Building2 className="h-4 w-4 text-cyan-500" aria-hidden="true" />
@@ -771,7 +810,12 @@ export function CountryInfrastructureSection({
           ))}
         </div>
       ) : (
-        <ul className="saqr-scroll max-h-60 divide-y divide-border/70 overflow-y-auto rounded-xl border border-border/80 bg-background/45">
+        <ul
+          className={cn(
+            'divide-y divide-border/70 rounded-xl border border-border/80 bg-background/45',
+            !standalone && 'saqr-scroll max-h-60 overflow-y-auto',
+          )}
+        >
           {items.slice(0, 60).map((item) => (
             <li key={item.key}>
               <button
@@ -809,9 +853,11 @@ export function CountryInfrastructureSection({
 export function CountryBooksSection({
   country,
   language,
+  standalone = false,
 }: {
   country: CountryProfile;
   language: 'en' | 'ar';
+  standalone?: boolean;
 }) {
   const isRtl = language === 'ar';
   const [topic, setTopic] = useState<BookTopicFilter>('all');
@@ -827,17 +873,47 @@ export function CountryBooksSection({
   ];
 
   return (
-    <section className="space-y-2.5 border-t border-border/70 pt-4">
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="flex items-center gap-1.5 font-semibold text-foreground">
-          <BookOpen className="h-4 w-4 text-indigo-500" aria-hidden="true" />
-          <span>{isRtl ? 'الكتب والمؤلفات عن الدولة' : 'Books & Literature'}</span>
-        </span>
-        <span className="text-[10.5px] text-muted-foreground">Open Library</span>
+    <section
+      className={cn(
+        'space-y-4',
+        !standalone && 'border-t border-border/70 pt-4',
+      )}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-0.5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <BookOpen className="h-4 w-4 text-indigo-500" aria-hidden="true" />
+            <span>
+              {isRtl ? 'الكتب والمؤلفات عن الدولة' : 'Books & Literature'}
+            </span>
+          </h3>
+          {standalone && (
+            <p className="text-xs text-muted-foreground">
+              {isRtl
+                ? `مختارات من كتب التاريخ والرحلات والأدب حول ${country.nameArabic}`
+                : `Curated history, travel, and literature titles about ${country.nameCommon}`}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <span>Open Library</span>
+          {!query.isLoading && books.length > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span dir="ltr" className="font-mono tabular-nums">
+                {books.length}
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Topic Switcher */}
-      <div className="flex flex-wrap gap-1">
+      {/* Segmented Topic Switcher */}
+      <div
+        role="group"
+        aria-label={isRtl ? 'تصنيف الكتب' : 'Book topics'}
+        className="grid grid-cols-4 gap-1 rounded-lg border border-border/80 bg-muted/45 p-1"
+      >
         {topics.map((t) => {
           const active = topic === t.id;
           return (
@@ -845,11 +921,12 @@ export function CountryBooksSection({
               key={t.id}
               type="button"
               onClick={() => setTopic(t.id)}
+              aria-pressed={active}
               className={cn(
-                'rounded-lg border px-2.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer',
+                'rounded-md px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                 active
-                  ? 'border-indigo-500/50 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
-                  : 'border-border/70 bg-background/40 text-muted-foreground hover:bg-accent hover:text-foreground',
+                  ? 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground',
               )}
             >
               {t.label}
@@ -859,31 +936,49 @@ export function CountryBooksSection({
       </div>
 
       {query.isLoading && (
-        <div className="grid grid-cols-2 gap-2">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-24 animate-pulse rounded-xl bg-muted" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="h-28 animate-pulse rounded-xl bg-muted/70" />
           ))}
         </div>
       )}
 
       {!query.isLoading && query.isError && (
-        <p className="rounded-xl border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
-          {isRtl
-            ? 'تعذر الاتصال بمكتبة Open Library مؤقتاً.'
-            : 'Unable to reach Open Library right now.'}
-        </p>
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border/80 bg-muted/25 px-4 py-8 text-center">
+          <BookOpen className="h-6 w-6 text-muted-foreground/60" aria-hidden="true" />
+          <p className="text-xs font-medium text-foreground">
+            {isRtl
+              ? 'تعذر الاتصال بمكتبة Open Library مؤقتاً'
+              : 'Unable to reach Open Library right now'}
+          </p>
+          <button
+            type="button"
+            onClick={() => void query.refetch()}
+            className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+          >
+            {isRtl ? 'إعادة المحاولة' : 'Try again'}
+          </button>
+        </div>
       )}
 
       {!query.isLoading && !query.isError && books.length === 0 && (
-        <p className="rounded-xl border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
-          {isRtl
-            ? 'لم يتم العثور على كتب مطابقة لهذا التصنيف.'
-            : 'No matching books found for this topic.'}
-        </p>
+        <div className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-muted/25 px-4 py-8 text-center">
+          <BookOpen className="h-6 w-6 text-muted-foreground/60" aria-hidden="true" />
+          <p className="text-xs text-muted-foreground">
+            {isRtl
+              ? 'لم يتم العثور على كتب مطابقة لهذا التصنيف.'
+              : 'No matching books found for this topic.'}
+          </p>
+        </div>
       )}
 
       {!query.isLoading && books.length > 0 && (
-        <div className="saqr-scroll grid max-h-80 grid-cols-1 gap-2 overflow-y-auto pe-1 sm:grid-cols-2">
+        <div
+          className={cn(
+            'grid grid-cols-1 gap-2.5 sm:grid-cols-2',
+            !standalone && 'saqr-scroll max-h-80 overflow-y-auto pe-1',
+          )}
+        >
           {books.map((book) => {
             const showCover = Boolean(book.coverUrl && !failedCovers.has(book.id));
             return (
@@ -892,9 +987,14 @@ export function CountryBooksSection({
                 href={book.url}
                 target="_blank"
                 rel="noreferrer"
-                className="group flex gap-2.5 rounded-xl border border-border/80 bg-background/50 p-2 transition-colors hover:border-indigo-500/45 hover:bg-accent/60"
+                className="group flex gap-3 rounded-xl border border-border/80 bg-background/55 p-2.5 transition-colors hover:border-indigo-500/45 hover:bg-accent/55"
               >
-                <div className="flex h-18 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/60 bg-muted/60 text-indigo-500/70">
+                <div
+                  className={cn(
+                    'flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/70 bg-muted/60 text-indigo-500/70',
+                    standalone ? 'h-24 w-16' : 'h-20 w-14',
+                  )}
+                >
                   {showCover && book.coverUrl ? (
                     <img
                       src={book.coverUrl}
@@ -908,40 +1008,51 @@ export function CountryBooksSection({
                           return next;
                         })
                       }
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                     />
                   ) : (
                     <BookOpen className="h-5 w-5" aria-hidden="true" />
                   )}
                 </div>
-                <div className="flex min-w-0 flex-1 flex-col justify-between">
-                  <div className="min-w-0">
+                <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
+                  <div className="min-w-0 space-y-1">
                     <h4
                       dir="auto"
-                      className="line-clamp-2 text-[11.5px] leading-snug font-semibold text-foreground group-hover:text-primary"
+                      className="line-clamp-2 text-xs leading-snug font-semibold text-foreground transition-colors group-hover:text-primary"
                     >
                       {book.title}
                     </h4>
                     {book.author && (
-                      <p dir="auto" className="mt-0.5 truncate text-[10.5px] text-muted-foreground">
+                      <p dir="auto" className="truncate text-[11px] text-muted-foreground">
                         {book.author}
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center justify-between gap-1 pt-1 text-[10px] text-muted-foreground">
+                  <div className="flex items-center justify-between gap-2 pt-1.5 text-[10.5px] text-muted-foreground">
                     <span dir="ltr" className="font-mono tabular-nums">
                       {book.firstPublishYear ?? '—'}
                     </span>
-                    <ExternalLink
-                      className="h-3 w-3 shrink-0 opacity-70 transition-transform group-hover:text-primary rtl:-scale-x-100"
-                      aria-hidden="true"
-                    />
+                    <span className="inline-flex items-center gap-1 font-medium text-foreground/75 transition-colors group-hover:text-primary">
+                      <span>{isRtl ? 'فتح' : 'Open'}</span>
+                      <ExternalLink
+                        className="h-3 w-3 shrink-0 rtl:-scale-x-100"
+                        aria-hidden="true"
+                      />
+                    </span>
                   </div>
                 </div>
               </a>
             );
           })}
         </div>
+      )}
+
+      {standalone && (
+        <p className="text-[11px] text-muted-foreground">
+          {isRtl
+            ? 'المصدر: قاعدة بيانات Open Library المفتوحة (بدون مفتاح API).'
+            : 'Source: Open Library open catalog (no API key required).'}
+        </p>
       )}
     </section>
   );

@@ -5,6 +5,7 @@ import {
   fetchEvChargers,
   fetchNasaFirmsFires,
   fetchWaqiStations,
+  OptionalLayerError,
 } from '@/services/adapters/optional-layers.adapter';
 import {fetchAircraftEnrichment} from '@/services/adapters/aircraft-details.adapter';
 import {fetchLiveAircraftInViewport} from '@/services/adapters/aircraft.adapter';
@@ -586,6 +587,13 @@ export function useCountryDemographicsQuery(iso2: string | null) {
   });
 }
 
+function shouldRetryOptionalLayer(failureCount: number, error: unknown): boolean {
+  if (error instanceof OptionalLayerError && (error.kind === 'invalid-key' || error.kind === 'rate-limited')) {
+    return false;
+  }
+  return failureCount < 1;
+}
+
 export function useWaqiStationsQuery(
   enabled: boolean,
   bbox: [number, number, number, number],
@@ -597,7 +605,7 @@ export function useWaqiStationsQuery(
     queryFn: ({signal}) => fetchWaqiStations(bbox, token!, signal),
     enabled: Boolean(enabled && token),
     staleTime: 10 * 60 * 1000,
-    retry: 1,
+    retry: shouldRetryOptionalLayer,
   });
 }
 
@@ -608,7 +616,7 @@ export function useActiveFiresQuery(enabled: boolean) {
     queryFn: ({signal}) => fetchNasaFirmsFires(apiKey!, signal),
     enabled: Boolean(enabled && apiKey),
     staleTime: 15 * 60 * 1000,
-    retry: 1,
+    retry: shouldRetryOptionalLayer,
   });
 }
 
@@ -623,7 +631,7 @@ export function useEvChargersQuery(
     queryFn: ({signal}) => fetchEvChargers(bbox, apiKey!, signal),
     enabled: Boolean(enabled && apiKey),
     staleTime: 20 * 60 * 1000,
-    retry: 1,
+    retry: shouldRetryOptionalLayer,
   });
 }
 

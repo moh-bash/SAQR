@@ -3,13 +3,16 @@ import {useEffect, useRef, useState} from 'react';
 import distance from '@turf/distance';
 import {playGentlePrayerChime} from '@/features/atlas/PrayerReminderWatcher';
 import {useFavoritesStore} from '@/store/useFavoritesStore';
+import {useNotificationsStore} from '@/store/useNotificationsStore';
 import type {LiveAircraft, LiveVessel} from '@/types/atlas';
 
 interface FleetAlertToast {
   id: string;
   kind: 'aircraft' | 'vessel';
+  entityKey: string;
   title: string;
   detail: string;
+  flyTo?: {lat: number; lon: number; zoom: number};
 }
 
 /**
@@ -30,6 +33,7 @@ export function TrackedFleetWatcher({
   const isRtl = language === 'ar';
   const trackedAircraft = useFavoritesStore((s) => s.trackedAircraft);
   const trackedVessels = useFavoritesStore((s) => s.trackedVessels);
+  const pushNotification = useNotificationsStore((s) => s.pushNotification);
 
   const [toast, setToast] = useState<FleetAlertToast | null>(null);
   const firedRef = useRef<Set<string>>(new Set());
@@ -39,6 +43,16 @@ export function TrackedFleetWatcher({
       if (firedRef.current.has(alert.id)) return;
       firedRef.current.add(alert.id);
       setToast(alert);
+      pushNotification({
+        id: `fleet:${alert.id}`,
+        kind: alert.kind,
+        entityKey: alert.entityKey,
+        title: alert.title,
+        detail: alert.detail,
+        createdAt: Date.now(),
+        expiresAt: null,
+        flyTo: alert.flyTo,
+      });
       playGentlePrayerChime();
       if (
         typeof Notification !== 'undefined' &&
@@ -67,12 +81,14 @@ export function TrackedFleetWatcher({
           pushAlert({
             id: `ac-land-${pinned.hex}`,
             kind: 'aircraft',
+            entityKey: `aircraft:${pinned.hex.toLowerCase()}`,
             title: isRtl
               ? `الطائرة ${live.callsign} تستعد للهبوط`
               : `Flight ${live.callsign} approaching landing`,
             detail: isRtl
               ? `الارتفاع الآن ${Math.round(live.altitudeFt).toLocaleString('en-US')} قدم`
               : `Altitude ${Math.round(live.altitudeFt).toLocaleString('en-US')} ft`,
+            flyTo: {lat: live.lat, lon: live.lon, zoom: 8},
           });
         }
 
@@ -90,12 +106,14 @@ export function TrackedFleetWatcher({
             pushAlert({
               id: `ac-zone-${pinned.hex}-${pinned.alertZoneLabel}`,
               kind: 'aircraft',
+              entityKey: `aircraft:${pinned.hex.toLowerCase()}`,
               title: isRtl
                 ? `دخلت الطائرة ${live.callsign} نطاق ${pinned.alertZoneLabel}`
                 : `Flight ${live.callsign} entered ${pinned.alertZoneLabel} zone`,
               detail: isRtl
                 ? `تبعد الآن ${Math.round(distKm)} كم`
                 : `Now ${Math.round(distKm)} km away`,
+              flyTo: {lat: live.lat, lon: live.lon, zoom: 8},
             });
           }
         }
@@ -121,18 +139,20 @@ export function TrackedFleetWatcher({
             pushAlert({
               id: `vs-zone-${pinned.mmsi}-${pinned.alertZoneLabel}`,
               kind: 'vessel',
+              entityKey: `vessel:${pinned.mmsi}`,
               title: isRtl
                 ? `اقتربت السفينة ${live.name} من ${pinned.alertZoneLabel}`
                 : `Vessel ${live.name} near ${pinned.alertZoneLabel}`,
               detail: isRtl
                 ? `المسافة الحالية ${Math.round(distKm)} كم`
                 : `Distance ${Math.round(distKm)} km`,
+              flyTo: {lat: live.lat, lon: live.lon, zoom: 8},
             });
           }
         }
       }
     }
-  }, [aircraft, isRtl, trackedAircraft, trackedVessels, vessels]);
+  }, [aircraft, isRtl, pushNotification, trackedAircraft, trackedVessels, vessels]);
 
   if (!toast) return null;
 
