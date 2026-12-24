@@ -16,6 +16,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '@/components/layout/BrandMark';
 import {OfflineIndicator, PWAInstallButton} from '@/components/pwa/PWAInstallButton';
 import {APP_CONFIG} from '@/config/app.config';
+import {clientEnv} from '@/config/env.config';
 import {AtlasAudioPlayer} from '@/features/atlas/AtlasAudioPlayer';
 import {AtlasInspectorDrawer} from '@/features/atlas/AtlasInspectorDrawer';
 import {AtlasMapCanvas} from '@/features/atlas/AtlasMapCanvas';
@@ -34,6 +35,7 @@ import {TerraDrawToolBar, type TerraDrawToolMode} from '@/features/atlas/TerraDr
 import {TrackedFleetWatcher} from '@/features/atlas/TrackedFleetWatcher';
 import {UnifiedSearchPalette} from '@/features/atlas/UnifiedSearchPalette';
 import {
+  useActiveFiresQuery,
   useActiveSatellitesQuery,
   useAdminBoundariesQuery,
   useAircraftEnrichmentQuery,
@@ -44,6 +46,7 @@ import {
   useDigitrafficVesselsQuery,
   useDisastersQuery,
   useEarthquakesQuery,
+  useEvChargersQuery,
   useGbifBiodiversityQuery,
   useGlobalWindDustQuery,
   useIssQuery,
@@ -54,6 +57,7 @@ import {
   useRainViewerQuery,
   useSubmarineCablesQuery,
   useUnescoHeritageQuery,
+  useWaqiStationsQuery,
   useWorldCitiesQuery,
 } from '@/hooks/useAtlasData';
 import {useDocumentTitle} from '@/hooks/useDocumentTitle';
@@ -64,6 +68,7 @@ import {cn} from '@/lib/utils/cn';
 import {parseAtlasShareUrl} from '@/lib/utils/deep-link';
 import {exportGibsSwipeCardPng} from '@/lib/utils/export-country';
 import {buildGibsMonthlyFrames} from '@/services/adapters/gibs.adapter';
+import {openAisStreamWithKey} from '@/services/adapters/optional-layers.adapter';
 import {repropagateSatellites} from '@/services/adapters/satellite.adapter';
 import {openVesselStream} from '@/services/adapters/vessels.service';
 import {useAtlasStore} from '@/store/useAtlasStore';
@@ -203,7 +208,10 @@ export function AtlasPage() {
   const issQuery = useIssQuery(layers.satellites);
   const satellitesQuery = useActiveSatellitesQuery(layers.satellites || searchOpen);
   const rainViewerQuery = useRainViewerQuery(layers.radar);
-  const windQuery = useGlobalWindDustQuery(layers.wind);
+  const windQuery = useGlobalWindDustQuery(layers.wind || layers.jetStream);
+  const waqiQuery = useWaqiStationsQuery(layers.waqiAqi, mapView.bbox);
+  const activeFiresQuery = useActiveFiresQuery(layers.activeFires);
+  const evChargersQuery = useEvChargersQuery(layers.evChargers, mapView.bbox);
   const heritageQuery = useUnescoHeritageQuery(layers.heritage || searchOpen || analyzeActive);
   const biodiversityQuery = useGbifBiodiversityQuery(layers.biodiversity);
   const airportsQuery = useMajorAirportsQuery(layers.airports || searchOpen || analyzeActive);
@@ -466,40 +474,43 @@ export function AtlasPage() {
     }
 
     let closeFn: (() => void) | null = null;
+    const aisCallbacks = {
+      onStatus: (status: StreamConnectionState, message?: string) => {
+        setVesselStatus(status);
+        setVesselStatusNote(message);
+      },
+      onVessel: (vessel: LiveVessel) => {
+        const prev = vesselMapRef.current.get(vessel.mmsi);
+        const merged: LiveVessel = prev
+          ? {
+              ...prev,
+              ...vessel,
+              name:
+                vessel.name.startsWith('MMSI ') && !prev.name.startsWith('MMSI ')
+                  ? prev.name
+                  : vessel.name,
+              destination: vessel.destination ?? prev.destination,
+              eta: vessel.eta ?? prev.eta,
+              imo: vessel.imo ?? prev.imo,
+              callSign: vessel.callSign ?? prev.callSign,
+              shipTypeCode: vessel.shipTypeCode ?? prev.shipTypeCode,
+              draughtM: vessel.draughtM ?? prev.draughtM,
+              lengthM: vessel.lengthM ?? prev.lengthM,
+              beamM: vessel.beamM ?? prev.beamM,
+            }
+          : vessel;
+        vesselMapRef.current.set(vessel.mmsi, merged);
+        if (vesselMapRef.current.size > 300) {
+          const oldest = vesselMapRef.current.keys().next().value;
+          if (oldest) vesselMapRef.current.delete(oldest);
+        }
+        setWsVessels(Array.from(vesselMapRef.current.values()));
+      },
+    };
     const timer = globalThis.setTimeout(() => {
-      closeFn = openVesselStream(mapView.bbox, {
-        onStatus: (status, message) => {
-          setVesselStatus(status);
-          setVesselStatusNote(message);
-        },
-        onVessel: (vessel) => {
-          const prev = vesselMapRef.current.get(vessel.mmsi);
-          const merged: LiveVessel = prev
-            ? {
-                ...prev,
-                ...vessel,
-                name:
-                  vessel.name.startsWith('MMSI ') && !prev.name.startsWith('MMSI ')
-                    ? prev.name
-                    : vessel.name,
-                destination: vessel.destination ?? prev.destination,
-                eta: vessel.eta ?? prev.eta,
-                imo: vessel.imo ?? prev.imo,
-                callSign: vessel.callSign ?? prev.callSign,
-                shipTypeCode: vessel.shipTypeCode ?? prev.shipTypeCode,
-                draughtM: vessel.draughtM ?? prev.draughtM,
-                lengthM: vessel.lengthM ?? prev.lengthM,
-                beamM: vessel.beamM ?? prev.beamM,
-              }
-            : vessel;
-          vesselMapRef.current.set(vessel.mmsi, merged);
-          if (vesselMapRef.current.size > 300) {
-            const oldest = vesselMapRef.current.keys().next().value;
-            if (oldest) vesselMapRef.current.delete(oldest);
-          }
-          setWsVessels(Array.from(vesselMapRef.current.values()));
-        },
-      });
+      closeFn = clientEnv.VITE_AISSTREAM_API_KEY
+        ? openAisStreamWithKey(mapView.bbox, clientEnv.VITE_AISSTREAM_API_KEY, aisCallbacks)
+        : openVesselStream(mapView.bbox, aisCallbacks);
     }, 600);
 
     return () => {
@@ -563,7 +574,10 @@ export function AtlasPage() {
         satellites={activeSatellites}
         heritageSites={layers.heritage ? filteredHeritageSites : []}
         biodiversitySightings={layers.biodiversity ? (biodiversityQuery.data ?? []) : []}
-        windPoints={layers.wind ? (windQuery.data ?? []) : []}
+        windPoints={layers.wind || layers.jetStream ? (windQuery.data ?? []) : []}
+        waqiStations={layers.waqiAqi ? (waqiQuery.data ?? []) : []}
+        activeFires={layers.activeFires ? (activeFiresQuery.data ?? []) : []}
+        evChargers={layers.evChargers ? (evChargersQuery.data ?? []) : []}
         radarFrame={activeRadarFrame}
         gibsFrame={activeGibsFrame}
         adminBoundariesGeoJson={
@@ -677,6 +691,12 @@ export function AtlasPage() {
             portsLoading={portsQuery.isFetching}
             adminBoundariesCount={adminBoundariesQuery.data?.count ?? 0}
             adminBoundariesLoading={adminBoundariesQuery.isFetching}
+            waqiCount={waqiQuery.data?.length ?? 0}
+            waqiLoading={waqiQuery.isFetching}
+            firesCount={activeFiresQuery.data?.length ?? 0}
+            firesLoading={activeFiresQuery.isFetching}
+            evCount={evChargersQuery.data?.length ?? 0}
+            evLoading={evChargersQuery.isFetching}
             onRefreshAircraft={() => setAircraftRefreshNonce(Date.now())}
             onRefreshShips={() => {
               vesselMapRef.current.clear();

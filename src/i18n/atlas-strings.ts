@@ -39,6 +39,16 @@ export interface AtlasStrings {
     biodiversity: {label: string; desc: string};
     satelliteImagery: {label: string; desc: string};
     adminBoundaries: {label: string; desc: string};
+    seamap: {label: string; desc: string};
+    railways: {label: string; desc: string};
+    terrain: {label: string; desc: string};
+    topo: {label: string; desc: string};
+    nightLights: {label: string; desc: string};
+    jetStream: {label: string; desc: string};
+    waqiAqi: {label: string; desc: string};
+    activeFires: {label: string; desc: string};
+    owmWeather: {label: string; desc: string};
+    evChargers: {label: string; desc: string};
     basemap: string;
     loading: string;
     activeCount: (n: number) => string;
@@ -300,11 +310,51 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
       },
       satelliteImagery: {
         label: 'Seasonal Satellite Imagery (NASA GIBS)',
-        desc: 'Monthly vegetation (NDVI), snow cover & MODIS true color archive.',
+        desc: 'Monthly vegetation (NDVI), snow, true color, sea temp, dust & clouds.',
       },
       adminBoundaries: {
         label: 'Provinces & Regions (ADM1)',
         desc: 'Sub-national administrative boundaries for the selected country (geoBoundaries).',
+      },
+      seamap: {
+        label: 'Maritime Routes & Seamarks',
+        desc: 'Buoys, beacons, harbors & shipping lanes (OpenSeaMap).',
+      },
+      railways: {
+        label: 'Railways Network',
+        desc: 'Global rail lines, high-speed rail & metro tracks (OpenRailwayMap).',
+      },
+      terrain: {
+        label: '3D Hillshade Relief',
+        desc: 'Elevation shading decoded live from AWS Terrain Tiles.',
+      },
+      topo: {
+        label: 'Topographic Contours',
+        desc: 'Elevation contour lines & physical relief (OpenTopoMap).',
+      },
+      nightLights: {
+        label: 'Night Lights (Light Pollution)',
+        desc: 'Global illuminated urban footprint (NASA VIIRS Black Marble).',
+      },
+      jetStream: {
+        label: 'Pressure & Jet Stream (250 hPa)',
+        desc: 'Sea-level pressure (hPa) & upper-air wind currents (Open-Meteo).',
+      },
+      waqiAqi: {
+        label: 'Global Air Quality Stations',
+        desc: 'Real-time ground AQI sensors worldwide (WAQI / AQICN).',
+      },
+      activeFires: {
+        label: 'Active Wildfires (Thermal)',
+        desc: 'Near real-time VIIRS hotspots & FRP (NASA FIRMS).',
+      },
+      owmWeather: {
+        label: 'Live Weather Tiles (OWM)',
+        desc: 'Precipitation, clouds, pressure & wind layers (OpenWeatherMap).',
+      },
+      evChargers: {
+        label: 'EV Charging Stations',
+        desc: 'Public electric vehicle chargers in view (OpenChargeMap).',
       },
       basemap: 'Basemap Style',
       loading: 'Loading…',
@@ -575,11 +625,51 @@ export const ATLAS_STRINGS: Record<LanguageMode, AtlasStrings> = {
       },
       satelliteImagery: {
         label: 'الأرشيف الفضائي الموسمي (NASA GIBS)',
-        desc: 'خرائط زمنية شهرية للغطاء النباتي والثلجي وصور القمر الحقيقية.',
+        desc: 'خرائط زمنية للنباتات والثلوج وصور القمر وحرارة البحر والغبار والسحب.',
       },
       adminBoundaries: {
         label: 'حدود المحافظات والمناطق (ADM1)',
         desc: 'التقسيمات الإدارية الداخلية للدولة المحددة عبر geoBoundaries.',
+      },
+      seamap: {
+        label: 'طرق الملاحة البحرية (OpenSeaMap)',
+        desc: 'العلامات البحرية والمنارات والممرات الملاحية حول العالم.',
+      },
+      railways: {
+        label: 'شبكة السكك الحديدية',
+        desc: 'خطوط القطارات السريعة والأنفاق والسكك عبر OpenRailwayMap.',
+      },
+      terrain: {
+        label: 'التظليل الجغرافي للتضاريس (Hillshade)',
+        desc: 'تجسيم الارتفاعات والجبال مباشرة من AWS Terrain Tiles.',
+      },
+      topo: {
+        label: 'خريطة التضاريس والكنتور',
+        desc: 'خطوط الارتفاع والتضاريس الطبيعية عبر OpenTopoMap.',
+      },
+      nightLights: {
+        label: 'التلوث الضوئي (خريطة الليل)',
+        desc: 'صور NASA VIIRS Black Marble للمناطق المضاءة ليلاً.',
+      },
+      jetStream: {
+        label: 'الضغط الجوي والتيارات النفاثة',
+        desc: 'الضغط عند سطح البحر (hPa) ورياح 250 hPa من Open-Meteo.',
+      },
+      waqiAqi: {
+        label: 'جودة الهواء العالمية (WAQI)',
+        desc: 'محطات قياس AQI الأرضية المباشرة لكل مدينة.',
+      },
+      activeFires: {
+        label: 'حرائق الغابات النشطة (FIRMS)',
+        desc: 'رصد لحظي للنقاط الحرارية والحرائق عبر NASA VIIRS.',
+      },
+      owmWeather: {
+        label: 'طبقات الطقس الحية (OWM)',
+        desc: 'الأمطار والسحب والضغط والرياح عبر OpenWeatherMap.',
+      },
+      evChargers: {
+        label: 'محطات شحن السيارات الكهربائية',
+        desc: 'مواقع الشواحن العامة المتاحة عبر OpenChargeMap.',
       },
       basemap: 'نمط الخريطة الأساسية',
       loading: 'جارٍ التحميل…',

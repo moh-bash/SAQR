@@ -18,9 +18,21 @@ export type AtlasLayerId =
   | 'biodiversity'
   | 'satelliteImagery'
   | 'adminBoundaries'
+  | 'seamap'
+  | 'railways'
+  | 'terrain'
+  | 'topo'
+  | 'nightLights'
+  | 'jetStream'
+  | 'waqiAqi'
+  | 'activeFires'
+  | 'owmWeather'
+  | 'evChargers'
   | 'labels';
 
-export type GibsLayerMode = 'ndvi' | 'snow' | 'truecolor';
+export type GibsLayerMode = 'ndvi' | 'snow' | 'truecolor' | 'sst' | 'dust' | 'cloud';
+
+export type OwmTileMode = 'precipitation_new' | 'clouds_new' | 'pressure_new' | 'wind_new';
 
 export interface GibsFrame {
   id: string;
@@ -52,6 +64,39 @@ export interface WindGridPoint {
   pm25: number | null;
   dust: number | null;
   aqi: number | null;
+  pressureHpa?: number | null;
+  jetSpeedKmh?: number | null;
+  jetDirDeg?: number | null;
+}
+
+export interface WaqiStationPoint {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  aqi: number;
+}
+
+export interface ActiveFirePoint {
+  id: string;
+  lat: number;
+  lon: number;
+  brightness: number;
+  frp: number;
+  acqDate: string;
+  acqTime: string;
+  confidence: string;
+}
+
+export interface EvChargerStation {
+  id: string;
+  title: string;
+  lat: number;
+  lon: number;
+  address: string | null;
+  numPoints: number | null;
+  maxPowerKw: number | null;
+  operator: string | null;
 }
 
 export interface OnThisDayEvent {
@@ -409,6 +454,43 @@ export interface CountryTimelineEvent {
   year: string;
   category: string | null;
   articleUrl: string | null;
+}
+
+export interface CountryBookItem {
+  id: string;
+  title: string;
+  author: string | null;
+  firstPublishYear: number | null;
+  coverUrl: string | null;
+  url: string;
+}
+
+export interface CountryRiverInfo {
+  name: string;
+  lengthKm: number | null;
+}
+
+export interface CountrySymbolsProfile {
+  coatOfArmsUrl: string | null;
+  highestPeakName: string | null;
+  highestPeakElevM: number | null;
+  lowestPointName: string | null;
+  lowestPointElevM: number | null;
+  rivers: CountryRiverInfo[];
+  motto: string | null;
+  nationalAnimal: string | null;
+  nationalBird: string | null;
+}
+
+export interface DemographicSnapshot {
+  popGrowthPct: number | null;
+  youthPct: number | null; // ages 0-14
+  workingAgePct: number | null; // ages 15-64
+  seniorPct: number | null; // ages 65+
+  urbanPct: number | null;
+  fertilityRate: number | null;
+  lifeExpectancyYrs: number | null;
+  year: string | null;
 }
 
 export interface AirportFeature {

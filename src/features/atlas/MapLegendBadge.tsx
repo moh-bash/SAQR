@@ -47,6 +47,26 @@ export function MapLegendBadge() {
     items.push({key: 'apt', color: '#0ea5e9', labelEn: 'Major airports', labelAr: 'مطارات كبرى', shape: 'dot'});
   if (layers.ports)
     items.push({key: 'prt', color: '#14b8a6', labelEn: 'Major seaports', labelAr: 'موانئ بحرية', shape: 'dot'});
+  if (layers.seamap)
+    items.push({key: 'seamap', color: '#0284c7', labelEn: 'Seamarks (OpenSeaMap)', labelAr: 'علامات ملاحية (OpenSeaMap)', shape: 'dot'});
+  if (layers.railways)
+    items.push({key: 'rail', color: '#f97316', labelEn: 'Railways (OpenRailwayMap)', labelAr: 'سكك حديدية', shape: 'line'});
+  if (layers.terrain)
+    items.push({key: 'ter', color: '#64748b', labelEn: 'Hillshade relief (AWS)', labelAr: 'تظليل تضاريس (AWS)', shape: 'ring'});
+  if (layers.topo)
+    items.push({key: 'topo', color: '#84cc16', labelEn: 'Contours (OpenTopoMap)', labelAr: 'خطوط كنتور (OpenTopoMap)', shape: 'line'});
+  if (layers.nightLights)
+    items.push({key: 'night', color: '#fde047', labelEn: 'Night lights (VIIRS)', labelAr: 'التلوث الضوئي (الليل)', shape: 'dot'});
+  if (layers.jetStream)
+    items.push({key: 'jet', color: '#38bdf8', labelEn: 'Pressure & jet stream', labelAr: 'الضغط والتيار النفاث', shape: 'dot'});
+  if (layers.waqiAqi)
+    items.push({key: 'waqi', color: '#10b981', labelEn: 'Air quality (WAQI)', labelAr: 'جودة الهواء (WAQI)', shape: 'dot'});
+  if (layers.activeFires)
+    items.push({key: 'fires', color: '#ef4444', labelEn: 'Active fires (FIRMS)', labelAr: 'حرائق نشطة (FIRMS)', shape: 'dot'});
+  if (layers.owmWeather)
+    items.push({key: 'owm', color: '#60a5fa', labelEn: 'Live weather (OWM)', labelAr: 'الطقس الحي (OWM)', shape: 'ring'});
+  if (layers.evChargers)
+    items.push({key: 'ev', color: '#22c55e', labelEn: 'EV chargers', labelAr: 'شواحن كهربائية', shape: 'dot'});
 
   if (items.length === 0) return null;
 

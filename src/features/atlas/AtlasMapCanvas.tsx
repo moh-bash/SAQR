@@ -36,12 +36,15 @@ import type {TerraDrawToolMode} from '@/features/atlas/TerraDrawToolBar';
 import {buildMeasureLineSegments} from '@/lib/geo/measure';
 import {buildSolarTerminatorGeoJson} from '@/lib/map/solar-terminator';
 import type {CableGeoJson} from '@/services/adapters/infrastructure.adapter';
+import {useExtraMapOverlays} from '@/features/atlas/useExtraMapOverlays';
 import type {
+  ActiveFirePoint,
   AircraftEnrichment,
   AirportFeature,
   BiodiversitySighting,
   CountryProfile,
   EarthquakeEvent,
+  EvChargerStation,
   GibsFrame,
   HeritageSite,
   LiveAircraft,
@@ -53,6 +56,7 @@ import type {
   RadioStation,
   RainViewerFrame,
   SatelliteState,
+  WaqiStationPoint,
   WindGridPoint,
 } from '@/types/atlas';
 
@@ -72,6 +76,9 @@ interface AtlasMapCanvasProps {
   heritageSites: HeritageSite[];
   biodiversitySightings: BiodiversitySighting[];
   windPoints: WindGridPoint[];
+  waqiStations?: WaqiStationPoint[];
+  activeFires?: ActiveFirePoint[];
+  evChargers?: EvChargerStation[];
   radarFrame: RainViewerFrame | null;
   gibsFrame: GibsFrame | null;
   adminBoundariesGeoJson: GeoJSON.FeatureCollection | null;
@@ -529,6 +536,9 @@ export function AtlasMapCanvas({
   heritageSites,
   biodiversitySightings,
   windPoints,
+  waqiStations = [],
+  activeFires = [],
+  evChargers = [],
   radarFrame,
   gibsFrame,
   adminBoundariesGeoJson,
@@ -549,6 +559,7 @@ export function AtlasMapCanvas({
 
   const layers = useAtlasStore((state) => state.layers);
   const layerOpacity = useAtlasStore((state) => state.layerOpacity);
+  const owmMode = useAtlasStore((state) => state.owmMode);
   const projection = useAtlasStore((state) => state.projection);
   const regionFilter = useAtlasStore((state) => state.regionFilter);
   const selectedCountryCcn3 = useAtlasStore((state) => state.selectedCountryCcn3);
@@ -594,6 +605,20 @@ export function AtlasMapCanvas({
   const [hoveredPointLabel, setHoveredPointLabel] = useState<string | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
   const [styleRevision, setStyleRevision] = useState(0);
+
+  useExtraMapOverlays({
+    mapRef,
+    styleReadyRef,
+    styleRevision,
+    layers,
+    layerOpacity,
+    owmMode,
+    windPoints,
+    waqiStations,
+    activeFires,
+    evChargers,
+    onHoverLabel: setHoveredPointLabel,
+  });
 
   // Refs for smooth 1-second dead-reckoning animation without React re-renders
   const aircraftRef = useRef<LiveAircraft[]>(aircraft);
@@ -847,6 +872,7 @@ export function AtlasMapCanvas({
             dirDeg: Math.round(w.windDirDeg),
             arrowRotate: (Math.round(w.windDirDeg) + 180) % 360,
             tempC: w.temperatureC !== null ? Math.round(w.temperatureC) : null,
+            pressureHpa: typeof w.pressureHpa === 'number' ? Math.round(w.pressureHpa) : null,
             pm25: w.pm25 !== null ? Math.round(w.pm25) : null,
             dust: w.dust !== null ? Math.round(w.dust) : null,
             aqi: w.aqi !== null ? Math.round(w.aqi) : null,
@@ -1867,6 +1893,7 @@ export function AtlasMapCanvas({
       const formatWindTooltip = (props: Record<string, unknown>) => {
         const parts = [`💨 ${Number(props.speedKmh ?? 0)} km/h (${Number(props.dirDeg ?? 0)}°)`];
         if (typeof props.tempC === 'number') parts.push(`${props.tempC}°C`);
+        if (typeof props.pressureHpa === 'number') parts.push(`${props.pressureHpa} hPa`);
         if (typeof props.aqi === 'number') parts.push(`AQI ${props.aqi}`);
         if (typeof props.pm25 === 'number') parts.push(`PM2.5 ${props.pm25}`);
         if (typeof props.dust === 'number') parts.push(`Dust ${props.dust}`);

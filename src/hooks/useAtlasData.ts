@@ -1,5 +1,11 @@
 import {useQuery} from '@tanstack/react-query';
 import {useMemo} from 'react';
+import {clientEnv} from '@/config/env.config';
+import {
+  fetchEvChargers,
+  fetchNasaFirmsFires,
+  fetchWaqiStations,
+} from '@/services/adapters/optional-layers.adapter';
 import {fetchAircraftEnrichment} from '@/services/adapters/aircraft-details.adapter';
 import {fetchLiveAircraftInViewport} from '@/services/adapters/aircraft.adapter';
 import {fetchCountryCameras, isCameraCountrySupported} from '@/services/adapters/cameras.adapter';
@@ -38,8 +44,11 @@ import {
   fetchGlobalWorldBankRanking,
   type BulkWbIndicatorKey,
 } from '@/services/adapters/rankings.adapter';
+import {fetchCountryBooks, type BookTopicFilter} from '@/services/adapters/books.adapter';
 import {fetchCountryMonthlyClimate} from '@/services/adapters/climate.adapter';
+import {fetchCountryDemographics} from '@/services/adapters/demographics.adapter';
 import {fetchCountryHealthEducation} from '@/services/adapters/health-education.adapter';
+import {fetchCountrySymbolsAndLandmarks} from '@/services/adapters/symbols.adapter';
 import {fetchCountryHistoricalTimeline} from '@/services/adapters/timeline.adapter';
 import {fetchCountryUniversities} from '@/services/adapters/universities.adapter';
 import {fetchCountryVideos} from '@/services/adapters/videos.adapter';
@@ -543,6 +552,77 @@ export function useCountryTimelineQuery(country: CountryProfile | null, language
     queryFn: ({signal}) => fetchCountryHistoricalTimeline(country!.cca2, language, signal),
     enabled: Boolean(country?.cca2),
     staleTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryBooksQuery(country: CountryProfile | null, topic: BookTopicFilter) {
+  return useQuery({
+    queryKey: ['atlas', 'country-books', country?.cca2, topic],
+    queryFn: ({signal}) => fetchCountryBooks(country!.nameCommon, topic, signal),
+    enabled: Boolean(country?.nameCommon),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountrySymbolsQuery(country: CountryProfile | null, language: LanguageMode) {
+  return useQuery({
+    queryKey: ['atlas', 'country-symbols', country?.cca2, language],
+    queryFn: ({signal}) => fetchCountrySymbolsAndLandmarks(country!.cca2, language, signal),
+    enabled: Boolean(country?.cca2),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useCountryDemographicsQuery(iso2: string | null) {
+  return useQuery({
+    queryKey: ['atlas', 'country-demographics', iso2?.toUpperCase()],
+    queryFn: ({signal}) => fetchCountryDemographics(iso2!, signal),
+    enabled: Boolean(iso2),
+    staleTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useWaqiStationsQuery(
+  enabled: boolean,
+  bbox: [number, number, number, number],
+) {
+  const token = clientEnv.VITE_WAQI_TOKEN;
+  const bucketKey = bbox.map((n) => Math.round(n)).join(',');
+  return useQuery({
+    queryKey: ['atlas', 'waqi-aqi', bucketKey],
+    queryFn: ({signal}) => fetchWaqiStations(bbox, token!, signal),
+    enabled: Boolean(enabled && token),
+    staleTime: 10 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useActiveFiresQuery(enabled: boolean) {
+  const apiKey = clientEnv.VITE_NASA_FIRMS_KEY;
+  return useQuery({
+    queryKey: ['atlas', 'nasa-firms-fires'],
+    queryFn: ({signal}) => fetchNasaFirmsFires(apiKey!, signal),
+    enabled: Boolean(enabled && apiKey),
+    staleTime: 15 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+export function useEvChargersQuery(
+  enabled: boolean,
+  bbox: [number, number, number, number],
+) {
+  const apiKey = clientEnv.VITE_OPENCHARGEMAP_KEY;
+  const bucketKey = bbox.map((n) => Math.round(n * 2) / 2).join(',');
+  return useQuery({
+    queryKey: ['atlas', 'ev-chargers', bucketKey],
+    queryFn: ({signal}) => fetchEvChargers(bbox, apiKey!, signal),
+    enabled: Boolean(enabled && apiKey),
+    staleTime: 20 * 60 * 1000,
     retry: 1,
   });
 }

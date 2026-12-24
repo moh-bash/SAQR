@@ -1,17 +1,23 @@
 import {
   Activity,
   Anchor,
+  BatteryCharging,
   Bell,
   Bookmark,
   Cable,
   Camera,
   Check,
   CloudRain,
+  Compass,
+  ExternalLink,
   Flame,
   Globe2,
+  KeyRound,
   Landmark,
   Leaf,
   Map as MapIcon,
+  Moon,
+  Mountain,
   Orbit,
   Plane,
   PlaneLanding,
@@ -20,8 +26,10 @@ import {
   Satellite,
   Ship,
   SunMoon,
+  TrainFront,
   Trash2,
   Volume2,
+  Waves,
   Wind,
   X,
   Zap,
@@ -30,6 +38,7 @@ import {useMemo, useState} from 'react';
 import {PWAInstallButton} from '@/components/pwa/PWAInstallButton';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
+import {clientEnv} from '@/config/env.config';
 import {playGentlePrayerChime} from '@/features/atlas/PrayerReminderWatcher';
 import {useI18n} from '@/hooks/useI18n';
 import {ATLAS_STRINGS} from '@/i18n/atlas-strings';
@@ -42,6 +51,7 @@ import {usePreferencesStore} from '@/store/usePreferencesStore';
 import type {
   AtlasLayerId,
   CountryProfile,
+  OwmTileMode,
   RegionFilter,
   StreamConnectionState,
   TimeWindowFilter,
@@ -87,6 +97,12 @@ interface AtlasSidePanelProps {
   portsLoading: boolean;
   adminBoundariesCount: number;
   adminBoundariesLoading: boolean;
+  waqiCount?: number;
+  waqiLoading?: boolean;
+  firesCount?: number;
+  firesLoading?: boolean;
+  evCount?: number;
+  evLoading?: boolean;
   onRefreshAircraft: () => void;
   onRefreshShips: () => void;
 }
@@ -95,6 +111,13 @@ const OPACITY_SUPPORTED = new Set<AtlasLayerId>([
   'terminator',
   'radar',
   'wind',
+  'jetStream',
+  'nightLights',
+  'seamap',
+  'railways',
+  'terrain',
+  'topo',
+  'owmWeather',
   'cables',
   'earthquakes',
   'heritage',
@@ -141,6 +164,12 @@ export function AtlasSidePanel({
   portsLoading,
   adminBoundariesCount,
   adminBoundariesLoading,
+  waqiCount = 0,
+  waqiLoading = false,
+  firesCount = 0,
+  firesLoading = false,
+  evCount = 0,
+  evLoading = false,
   onRefreshAircraft,
   onRefreshShips,
 }: AtlasSidePanelProps) {
@@ -151,6 +180,8 @@ export function AtlasSidePanel({
   const setActivePanel = useAtlasStore((state) => state.setActivePanel);
   const layers = useAtlasStore((state) => state.layers);
   const layerOpacity = useAtlasStore((state) => state.layerOpacity);
+  const owmMode = useAtlasStore((state) => state.owmMode);
+  const setOwmMode = useAtlasStore((state) => state.setOwmMode);
   const savedPresets = useAtlasStore((state) => state.savedPresets);
   const timeWindow = useAtlasStore((state) => state.timeWindow);
   const toggleLayer = useAtlasStore((state) => state.toggleLayer);
@@ -446,6 +477,42 @@ export function AtlasSidePanel({
               />
 
               <LayerCard
+                layerId="jetStream"
+                active={layers.jetStream}
+                accentClass="border-indigo-400/60 bg-indigo-400/10"
+                dotClass="bg-indigo-400"
+                icon={<Compass className="h-4 w-4 text-indigo-400" />}
+                label={s.layers.jetStream.label}
+                desc={s.layers.jetStream.desc}
+                badge={
+                  layers.jetStream
+                    ? windLoading
+                      ? s.layers.loading
+                      : '250hPa'
+                    : undefined
+                }
+                opacity={layerOpacity.jetStream ?? 0.9}
+                onOpacityChange={(v) => setLayerOpacity('jetStream', v)}
+                onToggle={() => toggleLayer('jetStream')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="nightLights"
+                active={layers.nightLights}
+                accentClass="border-amber-400/60 bg-amber-400/10"
+                dotClass="bg-amber-400"
+                icon={<Moon className="h-4 w-4 text-amber-400" />}
+                label={s.layers.nightLights.label}
+                desc={s.layers.nightLights.desc}
+                badge={layers.nightLights ? 'VIIRS' : undefined}
+                opacity={layerOpacity.nightLights ?? 0.82}
+                onOpacityChange={(v) => setLayerOpacity('nightLights', v)}
+                onToggle={() => toggleLayer('nightLights')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
                 layerId="boundaries"
                 active={layers.boundaries}
                 accentClass="border-primary/60 bg-primary/10"
@@ -605,6 +672,18 @@ export function AtlasSidePanel({
                           </button>
                         ))}
                       </div>
+                      <EnvKeyHint
+                        envVar="VITE_AISSTREAM_API_KEY"
+                        configured={Boolean(clientEnv.VITE_AISSTREAM_API_KEY)}
+                        signupUrl="https://aisstream.io/"
+                        isRtl={isRtl}
+                        configuredNote={
+                          isRtl ? 'مفعّل: بث عالمي مباشر عبر AISStream.io' : 'Live global feed active via AISStream.io'
+                        }
+                        unconfiguredNote={
+                          isRtl ? 'تغطية عالمية إضافية بمفتاح مجاني:' : 'Optional global upgrade via free key:'
+                        }
+                      />
                     </div>
                   )
                 }
@@ -799,6 +878,241 @@ export function AtlasSidePanel({
                 }
                 onToggle={() => toggleLayer('cameras')}
                 isRtl={isRtl}
+              />
+            </LayerGroup>
+
+            {/* Group 5: Navigation & Terrain (100% Free, No API Key) */}
+            <LayerGroup title={isRtl ? 'الملاحة والسكك والتضاريس' : 'Navigation, Rail & Terrain'}>
+              <LayerCard
+                layerId="seamap"
+                active={layers.seamap}
+                accentClass="border-cyan-400/60 bg-cyan-400/10"
+                dotClass="bg-cyan-400"
+                icon={<Waves className="h-4 w-4 text-cyan-400" />}
+                label={s.layers.seamap.label}
+                desc={s.layers.seamap.desc}
+                badge={layers.seamap ? 'OSM' : undefined}
+                opacity={layerOpacity.seamap ?? 0.9}
+                onOpacityChange={(v) => setLayerOpacity('seamap', v)}
+                onToggle={() => toggleLayer('seamap')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="railways"
+                active={layers.railways}
+                accentClass="border-orange-400/60 bg-orange-400/10"
+                dotClass="bg-orange-400"
+                icon={<TrainFront className="h-4 w-4 text-orange-400" />}
+                label={s.layers.railways.label}
+                desc={s.layers.railways.desc}
+                badge={layers.railways ? 'Rail' : undefined}
+                opacity={layerOpacity.railways ?? 0.85}
+                onOpacityChange={(v) => setLayerOpacity('railways', v)}
+                onToggle={() => toggleLayer('railways')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="terrain"
+                active={layers.terrain}
+                accentClass="border-stone-400/60 bg-stone-400/10"
+                dotClass="bg-stone-400"
+                icon={<Mountain className="h-4 w-4 text-stone-400" />}
+                label={s.layers.terrain.label}
+                desc={s.layers.terrain.desc}
+                badge={layers.terrain ? 'DEM' : undefined}
+                opacity={layerOpacity.terrain ?? 0.6}
+                onOpacityChange={(v) => setLayerOpacity('terrain', v)}
+                onToggle={() => toggleLayer('terrain')}
+                isRtl={isRtl}
+              />
+
+              <LayerCard
+                layerId="topo"
+                active={layers.topo}
+                accentClass="border-lime-400/60 bg-lime-400/10"
+                dotClass="bg-lime-400"
+                icon={<MapIcon className="h-4 w-4 text-lime-400" />}
+                label={s.layers.topo.label}
+                desc={s.layers.topo.desc}
+                badge={layers.topo ? 'Topo' : undefined}
+                opacity={layerOpacity.topo ?? 0.7}
+                onOpacityChange={(v) => setLayerOpacity('topo', v)}
+                onToggle={() => toggleLayer('topo')}
+                isRtl={isRtl}
+              />
+            </LayerGroup>
+
+            {/* Group 6: Optional Layers (Free API Key via .env) */}
+            <LayerGroup
+              title={
+                isRtl
+                  ? 'طبقات اختيارية (مفتاح API مجاني)'
+                  : 'Optional Layers (Free API Key)'
+              }
+            >
+              <LayerCard
+                layerId="waqiAqi"
+                active={layers.waqiAqi && Boolean(clientEnv.VITE_WAQI_TOKEN)}
+                disabled={!clientEnv.VITE_WAQI_TOKEN}
+                accentClass="border-emerald-400/60 bg-emerald-400/10"
+                dotClass="bg-emerald-400"
+                icon={<Leaf className="h-4 w-4 text-emerald-400" />}
+                label={s.layers.waqiAqi.label}
+                desc={s.layers.waqiAqi.desc}
+                badge={
+                  clientEnv.VITE_WAQI_TOKEN
+                    ? layers.waqiAqi
+                      ? waqiLoading
+                        ? '…'
+                        : `${waqiCount}`
+                      : undefined
+                    : isRtl
+                      ? 'مفتاح'
+                      : 'Key'
+                }
+                onToggle={() => toggleLayer('waqiAqi')}
+                isRtl={isRtl}
+                extra={
+                  !clientEnv.VITE_WAQI_TOKEN ? (
+                    <EnvKeyHint
+                      envVar="VITE_WAQI_TOKEN"
+                      configured={false}
+                      signupUrl="https://aqicn.org/data-platform/token/"
+                      isRtl={isRtl}
+                    />
+                  ) : undefined
+                }
+              />
+
+              <LayerCard
+                layerId="activeFires"
+                active={layers.activeFires && Boolean(clientEnv.VITE_NASA_FIRMS_KEY)}
+                disabled={!clientEnv.VITE_NASA_FIRMS_KEY}
+                accentClass="border-rose-400/60 bg-rose-400/10"
+                dotClass="bg-rose-400"
+                icon={<Flame className="h-4 w-4 text-rose-400" />}
+                label={s.layers.activeFires.label}
+                desc={s.layers.activeFires.desc}
+                badge={
+                  clientEnv.VITE_NASA_FIRMS_KEY
+                    ? layers.activeFires
+                      ? firesLoading
+                        ? '…'
+                        : `${firesCount}`
+                      : undefined
+                    : isRtl
+                      ? 'مفتاح'
+                      : 'Key'
+                }
+                onToggle={() => toggleLayer('activeFires')}
+                isRtl={isRtl}
+                extra={
+                  !clientEnv.VITE_NASA_FIRMS_KEY ? (
+                    <EnvKeyHint
+                      envVar="VITE_NASA_FIRMS_KEY"
+                      configured={false}
+                      signupUrl="https://firms.modaps.eosdis.nasa.gov/api/map_key/"
+                      isRtl={isRtl}
+                    />
+                  ) : undefined
+                }
+              />
+
+              <LayerCard
+                layerId="owmWeather"
+                active={layers.owmWeather && Boolean(clientEnv.VITE_OPENWEATHER_API_KEY)}
+                disabled={!clientEnv.VITE_OPENWEATHER_API_KEY}
+                accentClass="border-sky-400/60 bg-sky-400/10"
+                dotClass="bg-sky-400"
+                icon={<CloudRain className="h-4 w-4 text-sky-400" />}
+                label={s.layers.owmWeather.label}
+                desc={s.layers.owmWeather.desc}
+                badge={
+                  clientEnv.VITE_OPENWEATHER_API_KEY
+                    ? layers.owmWeather
+                      ? 'OWM'
+                      : undefined
+                    : isRtl
+                      ? 'مفتاح'
+                      : 'Key'
+                }
+                opacity={layerOpacity.owmWeather ?? 0.65}
+                onOpacityChange={(v) => setLayerOpacity('owmWeather', v)}
+                onToggle={() => toggleLayer('owmWeather')}
+                isRtl={isRtl}
+                extra={
+                  clientEnv.VITE_OPENWEATHER_API_KEY ? (
+                    layers.owmWeather ? (
+                      <div className="grid grid-cols-2 gap-1">
+                        {(
+                          [
+                            {id: 'precipitation_new', ar: 'أمطار', en: 'Rain'},
+                            {id: 'clouds_new', ar: 'سحب', en: 'Clouds'},
+                            {id: 'pressure_new', ar: 'ضغط جوي', en: 'Pressure'},
+                            {id: 'wind_new', ar: 'رياح', en: 'Wind'},
+                          ] as Array<{id: OwmTileMode; ar: string; en: string}>
+                        ).map((mode) => (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => setOwmMode(mode.id)}
+                            className={cn(
+                              'rounded border px-2 py-1 text-[10px] font-medium transition-colors cursor-pointer',
+                              owmMode === mode.id
+                                ? 'border-sky-400 bg-sky-500/20 text-sky-700 dark:text-sky-200'
+                                : 'border-border bg-background/50 text-muted-foreground hover:text-foreground',
+                            )}
+                          >
+                            {isRtl ? mode.ar : mode.en}
+                          </button>
+                        ))}
+                      </div>
+                    ) : undefined
+                  ) : (
+                    <EnvKeyHint
+                      envVar="VITE_OPENWEATHER_API_KEY"
+                      configured={false}
+                      signupUrl="https://openweathermap.org/api"
+                      isRtl={isRtl}
+                    />
+                  )
+                }
+              />
+
+              <LayerCard
+                layerId="evChargers"
+                active={layers.evChargers && Boolean(clientEnv.VITE_OPENCHARGEMAP_KEY)}
+                disabled={!clientEnv.VITE_OPENCHARGEMAP_KEY}
+                accentClass="border-green-400/60 bg-green-400/10"
+                dotClass="bg-green-400"
+                icon={<BatteryCharging className="h-4 w-4 text-green-400" />}
+                label={s.layers.evChargers.label}
+                desc={s.layers.evChargers.desc}
+                badge={
+                  clientEnv.VITE_OPENCHARGEMAP_KEY
+                    ? layers.evChargers
+                      ? evLoading
+                        ? '…'
+                        : `${evCount}`
+                      : undefined
+                    : isRtl
+                      ? 'مفتاح'
+                      : 'Key'
+                }
+                onToggle={() => toggleLayer('evChargers')}
+                isRtl={isRtl}
+                extra={
+                  !clientEnv.VITE_OPENCHARGEMAP_KEY ? (
+                    <EnvKeyHint
+                      envVar="VITE_OPENCHARGEMAP_KEY"
+                      configured={false}
+                      signupUrl="https://openchargemap.org/site/develop/api"
+                      isRtl={isRtl}
+                    />
+                  ) : undefined
+                }
               />
             </LayerGroup>
 
@@ -1186,9 +1500,56 @@ function LayerGroup({title, children}: {title: string; children: React.ReactNode
   );
 }
 
+function EnvKeyHint({
+  envVar,
+  configured,
+  signupUrl,
+  isRtl,
+  configuredNote,
+  unconfiguredNote,
+}: {
+  envVar: string;
+  configured: boolean;
+  signupUrl: string;
+  isRtl: boolean;
+  configuredNote?: string;
+  unconfiguredNote?: string;
+}) {
+  if (configured) {
+    return (
+      <div className="flex items-center gap-1.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+        <KeyRound className="h-3 w-3 shrink-0" />
+        <span>{configuredNote ?? (isRtl ? `مربوط عبر ${envVar}` : `Configured via ${envVar}`)}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-muted-foreground">
+      <span className="flex items-center gap-1 text-amber-700 dark:text-amber-300">
+        <KeyRound className="h-3 w-3 shrink-0" />
+        <span>{unconfiguredNote ?? (isRtl ? 'متغير البيئة:' : 'Env var:')}</span>
+        <code dir="ltr" className="rounded bg-muted px-1 py-0.5 font-mono text-[9.5px] text-foreground">
+          {envVar}
+        </code>
+      </span>
+      <a
+        href={signupUrl}
+        target="_blank"
+        rel="noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
+      >
+        <span>{isRtl ? 'مفتاح مجاني' : 'Free key'}</span>
+        <ExternalLink className="h-2.5 w-2.5" />
+      </a>
+    </div>
+  );
+}
+
 function LayerCard({
   layerId,
   active,
+  disabled = false,
   accentClass,
   dotClass,
   icon,
@@ -1203,6 +1564,7 @@ function LayerCard({
 }: {
   layerId: AtlasLayerId;
   active: boolean;
+  disabled?: boolean;
   accentClass: string;
   dotClass: string;
   icon: React.ReactNode;
@@ -1215,22 +1577,27 @@ function LayerCard({
   extra?: React.ReactNode;
   isRtl: boolean;
 }) {
-  const showOpacity = active && OPACITY_SUPPORTED.has(layerId) && typeof opacity === 'number' && onOpacityChange;
+  const showOpacity =
+    !disabled && active && OPACITY_SUPPORTED.has(layerId) && typeof opacity === 'number' && onOpacityChange;
 
   return (
     <div
       role="button"
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
       aria-pressed={active}
-      onClick={onToggle}
+      aria-disabled={disabled}
+      onClick={() => {
+        if (!disabled) onToggle();
+      }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           onToggle();
         }
       }}
       className={cn(
-        'group rounded-lg border p-2.5 transition-all select-none cursor-pointer',
+        'group rounded-lg border p-2.5 transition-all select-none',
+        disabled ? 'cursor-default opacity-90' : 'cursor-pointer',
         active
           ? `${accentClass} shadow-sm`
           : 'border-border/80 bg-background/35 hover:border-border hover:bg-background/65',

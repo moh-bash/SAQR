@@ -10,6 +10,9 @@ const ForecastItemSchema = z.object({
       temperature_2m: z.number().nullish(),
       wind_speed_10m: z.number().nullish(),
       wind_direction_10m: z.number().nullish(),
+      pressure_msl: z.number().nullish(),
+      wind_speed_250hPa: z.number().nullish(),
+      wind_direction_250hPa: z.number().nullish(),
     })
     .optional(),
 });
@@ -87,7 +90,7 @@ export async function fetchGlobalWindAndDustGrid(
   const [wxRes, aqiRes] = await Promise.allSettled([
     fetchPublicJson({
       sourceId: 'open-meteo',
-      url: `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,wind_speed_10m,wind_direction_10m`,
+      url: `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,wind_speed_10m,wind_direction_10m,pressure_msl,wind_speed_250hPa,wind_direction_250hPa`,
       schema: z.union([z.array(ForecastItemSchema), ForecastItemSchema]),
       timeoutMs: 12_000,
       signal,
@@ -131,6 +134,9 @@ export async function fetchGlobalWindAndDustGrid(
       pm25: aq?.pm2_5 ?? null,
       dust: aq?.dust ?? null,
       aqi: aq?.european_aqi ?? null,
+      pressureHpa: wx?.pressure_msl ?? null,
+      jetSpeedKmh: wx?.wind_speed_250hPa ?? null,
+      jetDirDeg: wx?.wind_direction_250hPa ?? null,
     });
   }
 

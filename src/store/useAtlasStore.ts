@@ -14,6 +14,7 @@ import type {
   LiveVessel,
   MapProjectionMode,
   NaturalDisasterEvent,
+  OwmTileMode,
   PortFeature,
   PowerPlantFeature,
   RadioStation,
@@ -82,6 +83,7 @@ interface AtlasState {
   measureMode: boolean;
   measurePoints: Array<[number, number]>;
   drawMode: boolean;
+  owmMode: OwmTileMode;
   playingStation: RadioStation | null;
   isRadioPlaying: boolean;
   radioVolume: number;
@@ -139,6 +141,7 @@ interface AtlasState {
   clearMeasurePoints: () => void;
   toggleDrawMode: () => void;
   setDrawMode: (enabled: boolean) => void;
+  setOwmMode: (mode: OwmTileMode) => void;
   playStation: (station: RadioStation) => void;
   toggleRadioPlayback: () => void;
   stopRadio: () => void;
@@ -187,6 +190,16 @@ const BASE_LAYERS: Record<AtlasLayerId, boolean> = {
   biodiversity: false,
   satelliteImagery: false,
   adminBoundaries: false,
+  seamap: false,
+  railways: false,
+  terrain: false,
+  topo: false,
+  nightLights: false,
+  jetStream: false,
+  waqiAqi: false,
+  activeFires: false,
+  owmWeather: false,
+  evChargers: false,
 };
 
 export const useAtlasStore = create<AtlasState>()((set) => ({
@@ -201,6 +214,13 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
     biodiversity: 0.85,
     satelliteImagery: 0.78,
     adminBoundaries: 0.65,
+    seamap: 0.9,
+    railways: 0.85,
+    terrain: 0.6,
+    topo: 0.7,
+    nightLights: 0.82,
+    jetStream: 0.9,
+    owmWeather: 0.65,
   },
   savedPresets: loadSavedPresets(),
   projection: 'mercator',
@@ -221,6 +241,7 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
   measureMode: false,
   measurePoints: [],
   drawMode: false,
+  owmMode: 'precipitation_new',
   playingStation: null,
   isRadioPlaying: false,
   radioVolume: 0.75,
@@ -404,6 +425,7 @@ export const useAtlasStore = create<AtlasState>()((set) => ({
       measureMode: drawMode ? false : state.measureMode,
       measurePoints: drawMode ? [] : state.measurePoints,
     })),
+  setOwmMode: (owmMode) => set({owmMode}),
 
   playStation: (station) => set({playingStation: station, isRadioPlaying: true}),
   toggleRadioPlayback: () =>

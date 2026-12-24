@@ -48,6 +48,13 @@ import {Input} from '@/components/ui/input';
 import {AdminRegionCard} from '@/features/atlas/AdminRegionCard';
 import {CameraStreamPlayer} from '@/features/atlas/CameraStreamPlayer';
 import {
+  CountryBooksSection,
+  CountryDemographicsSection,
+  CountryHeritageSection,
+  CountryInfrastructureSection,
+  CountrySymbolsSection,
+} from '@/features/atlas/CountryAtlasExtrasCards';
+import {
   CountryEducationHealthCard,
   CountryMonthlyClimateCard,
   CountryTimelineCard,
@@ -1121,7 +1128,7 @@ export function AtlasInspectorDrawer({
         return (
           <>
             {/* Compact Single-Row Country Hero Header (overflow kept on inner backdrop so export dropdown never clips!) */}
-            <header className="relative z-30 shrink-0 border-b border-border/80 px-3.5 py-2.5">
+            <header className="relative z-30 shrink-0 border-b border-border/80 bg-card px-3.5 py-2.5">
               {country?.flagPng && (
                 <div
                   aria-hidden="true"
@@ -1357,7 +1364,7 @@ export function AtlasInspectorDrawer({
                 {/* Sleek Single-Row Scrollable Underline Section Tabs */}
                 <nav
                   aria-label={isRtl ? 'أقسام معلومات الدولة' : 'Country sections'}
-                  className="relative flex shrink-0 items-center border-b border-border/80 bg-card/65"
+                  className="relative z-20 flex shrink-0 items-center border-b border-border/80 bg-card"
                 >
                   {tabScrollState.canPrev && (
                     <button
@@ -1547,6 +1554,17 @@ export function AtlasInspectorDrawer({
                       </dl>
                     </section>
 
+                    {/* National Symbols, Highest Peak, Lowest Point & Longest Rivers */}
+                    <CountrySymbolsSection
+                      country={country}
+                      language={language}
+                      fallbackCoatOfArms={wd?.coatOfArmsUrl}
+                      fallbackMotto={wd?.motto}
+                    />
+
+                    {/* Population & Demographics Breakdown */}
+                    <CountryDemographicsSection iso2={country.cca2} language={language} />
+
                     {/* Detailed Open-Source Profile */}
                     <section className="space-y-2">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
@@ -1671,6 +1689,15 @@ export function AtlasInspectorDrawer({
                       )}
                     </section>
 
+                    {/* UNESCO World Heritage Sites Inside Country */}
+                    <CountryHeritageSection country={country} language={language} />
+
+                    {/* Major Airports, Seaports & Power Plants Inside Country */}
+                    <CountryInfrastructureSection country={country} language={language} />
+
+                    {/* Books & Literature About the Country (Open Library) */}
+                    <CountryBooksSection country={country} language={language} />
+
                     {/* Shortcuts to this country's live radio stations & public cameras */}
                     <div className="grid grid-cols-2 gap-2.5">
                       <button
@@ -1722,7 +1749,7 @@ export function AtlasInspectorDrawer({
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-foreground">{s.tabs.food}</p>
                           <p className="text-[10.5px] text-muted-foreground">
-                            TheMealDB
+                            Wikipedia · TheMealDB
                           </p>
                         </div>
                         <UtensilsCrossed className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" aria-hidden="true" />

@@ -1,4 +1,5 @@
 import {
+  Cloud,
   Columns2,
   Download,
   Leaf,
@@ -8,6 +9,8 @@ import {
   SkipBack,
   SkipForward,
   Snowflake,
+  Thermometer,
+  Wind,
   X,
 } from 'lucide-react';
 import {useI18n} from '@/hooks/useI18n';
@@ -36,6 +39,9 @@ const MODE_OPTIONS: Array<{id: GibsLayerMode; icon: typeof Leaf}> = [
   {id: 'ndvi', icon: Leaf},
   {id: 'snow', icon: Snowflake},
   {id: 'truecolor', icon: Satellite},
+  {id: 'sst', icon: Thermometer},
+  {id: 'dust', icon: Wind},
+  {id: 'cloud', icon: Cloud},
 ];
 
 export function GibsPlayerBar({
@@ -62,9 +68,9 @@ export function GibsPlayerBar({
   const current = frames[safeIdx];
 
   return (
-    <div className="pointer-events-auto flex w-[min(calc(100vw-1.5rem),540px)] flex-col gap-2 rounded-xl border border-emerald-400/40 bg-card/94 px-3 py-2.5 shadow-xl backdrop-blur-xl">
+    <div className="pointer-events-auto flex w-[min(calc(100vw-1.5rem),640px)] flex-col gap-2 rounded-xl border border-emerald-400/40 bg-card/94 px-3 py-2.5 shadow-xl backdrop-blur-xl">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {MODE_OPTIONS.map(({id, icon: Icon}) => {
             const spec = GIBS_LAYER_SPECS[id];
             const active = mode === id;
