@@ -1,6 +1,6 @@
 import {useQuery} from '@tanstack/react-query';
 import {useMemo} from 'react';
-import {clientEnv} from '@/config/env.config';
+import {apiKeyFingerprint, useUserApiKeysStore} from '@/store/useUserApiKeysStore';
 import {
   fetchEvChargers,
   fetchNasaFirmsFires,
@@ -598,11 +598,12 @@ export function useWaqiStationsQuery(
   enabled: boolean,
   bbox: [number, number, number, number],
 ) {
-  const token = clientEnv.VITE_WAQI_TOKEN;
+  const token = useUserApiKeysStore((s) => s.keys.waqi);
+  const keyFp = apiKeyFingerprint(token);
   const bucketKey = bbox.map((n) => Math.round(n)).join(',');
   return useQuery({
-    queryKey: ['atlas', 'waqi-aqi', bucketKey],
-    queryFn: ({signal}) => fetchWaqiStations(bbox, token!, signal),
+    queryKey: ['atlas', 'waqi-aqi', bucketKey, keyFp],
+    queryFn: ({signal}) => fetchWaqiStations(bbox, token, signal),
     enabled: Boolean(enabled && token),
     staleTime: 10 * 60 * 1000,
     retry: shouldRetryOptionalLayer,
@@ -610,10 +611,11 @@ export function useWaqiStationsQuery(
 }
 
 export function useActiveFiresQuery(enabled: boolean) {
-  const apiKey = clientEnv.VITE_NASA_FIRMS_KEY;
+  const apiKey = useUserApiKeysStore((s) => s.keys.firms);
+  const keyFp = apiKeyFingerprint(apiKey);
   return useQuery({
-    queryKey: ['atlas', 'nasa-firms-fires'],
-    queryFn: ({signal}) => fetchNasaFirmsFires(apiKey!, signal),
+    queryKey: ['atlas', 'nasa-firms-fires', keyFp],
+    queryFn: ({signal}) => fetchNasaFirmsFires(apiKey, signal),
     enabled: Boolean(enabled && apiKey),
     staleTime: 15 * 60 * 1000,
     retry: shouldRetryOptionalLayer,
@@ -624,11 +626,12 @@ export function useEvChargersQuery(
   enabled: boolean,
   bbox: [number, number, number, number],
 ) {
-  const apiKey = clientEnv.VITE_OPENCHARGEMAP_KEY;
+  const apiKey = useUserApiKeysStore((s) => s.keys.openchargemap);
+  const keyFp = apiKeyFingerprint(apiKey);
   const bucketKey = bbox.map((n) => Math.round(n * 2) / 2).join(',');
   return useQuery({
-    queryKey: ['atlas', 'ev-chargers', bucketKey],
-    queryFn: ({signal}) => fetchEvChargers(bbox, apiKey!, signal),
+    queryKey: ['atlas', 'ev-chargers', bucketKey, keyFp],
+    queryFn: ({signal}) => fetchEvChargers(bbox, apiKey, signal),
     enabled: Boolean(enabled && apiKey),
     staleTime: 20 * 60 * 1000,
     retry: shouldRetryOptionalLayer,

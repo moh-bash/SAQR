@@ -39,8 +39,8 @@ import {useMemo, useState} from 'react';
 import {PWAInstallButton} from '@/components/pwa/PWAInstallButton';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
-import {clientEnv} from '@/config/env.config';
 import {playGentlePrayerChime} from '@/features/atlas/PrayerReminderWatcher';
+import {UserApiKeysSettings} from '@/features/atlas/UserApiKeysSettings';
 import {useI18n} from '@/hooks/useI18n';
 import {ATLAS_STRINGS} from '@/i18n/atlas-strings';
 import {MAP_STYLE_PRESETS} from '@/lib/map/map-styles';
@@ -50,6 +50,7 @@ import {SOURCE_REGISTRY} from '@/services/sources/source-registry';
 import {useAtlasStore} from '@/store/useAtlasStore';
 import {useFavoritesStore} from '@/store/useFavoritesStore';
 import {usePreferencesStore} from '@/store/usePreferencesStore';
+import {useUserApiKeysStore} from '@/store/useUserApiKeysStore';
 import type {
   AtlasLayerId,
   CountryProfile,
@@ -213,6 +214,16 @@ export function AtlasSidePanel({
 
   const mapStylePreset = usePreferencesStore((state) => state.mapStylePreset);
   const setMapStylePreset = usePreferencesStore((state) => state.setMapStylePreset);
+  const userApiKeys = useUserApiKeysStore((state) => state.keys);
+  const openApiKeysSettings = () => {
+    setActivePanel('settings');
+    window.setTimeout(() => {
+      document.getElementById('settings-user-api-keys')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 60);
+  };
   const showMapCoordinates = usePreferencesStore((state) => state.showMapCoordinates);
   const setShowMapCoordinates = usePreferencesStore((state) => state.setShowMapCoordinates);
   const theme = usePreferencesStore((state) => state.theme);
@@ -686,11 +697,11 @@ export function AtlasSidePanel({
                           </button>
                         ))}
                       </div>
-                      <EnvKeyHint
-                        envVar="VITE_AISSTREAM_API_KEY"
-                        configured={Boolean(clientEnv.VITE_AISSTREAM_API_KEY)}
+                      <UserKeyPrompt
+                        configured={Boolean(userApiKeys.aisstream)}
                         signupUrl="https://aisstream.io/"
                         isRtl={isRtl}
+                        onOpenSettings={openApiKeysSettings}
                         configuredNote={
                           isRtl ? 'مفعّل: بث عالمي مباشر عبر AISStream.io' : 'Live global feed active via AISStream.io'
                         }
@@ -958,25 +969,25 @@ export function AtlasSidePanel({
               />
             </LayerGroup>
 
-            {/* Group 6: Optional Layers (Free API Key via .env) */}
+            {/* Group 6: Optional Layers (User-Owned Free API Keys) */}
             <LayerGroup
               title={
                 isRtl
-                  ? 'طبقات اختيارية (مفتاح API مجاني)'
-                  : 'Optional Layers (Free API Key)'
+                  ? 'طبقات اختيارية (بمفاتيحك المجانية)'
+                  : 'Optional Layers (Your Free API Keys)'
               }
             >
               <LayerCard
                 layerId="waqiAqi"
-                active={layers.waqiAqi && Boolean(clientEnv.VITE_WAQI_TOKEN)}
-                disabled={!clientEnv.VITE_WAQI_TOKEN}
+                active={layers.waqiAqi && Boolean(userApiKeys.waqi)}
+                disabled={!userApiKeys.waqi}
                 accentClass="border-emerald-400/60 bg-emerald-400/10"
                 dotClass="bg-emerald-400"
                 icon={<Leaf className="h-4 w-4 text-emerald-400" />}
                 label={s.layers.waqiAqi.label}
                 desc={s.layers.waqiAqi.desc}
                 badge={
-                  clientEnv.VITE_WAQI_TOKEN
+                  userApiKeys.waqi
                     ? layers.waqiAqi
                       ? waqiLoading
                         ? '…'
@@ -989,18 +1000,19 @@ export function AtlasSidePanel({
                 onToggle={() => toggleLayer('waqiAqi')}
                 isRtl={isRtl}
                 extra={
-                  !clientEnv.VITE_WAQI_TOKEN ? (
-                    <EnvKeyHint
-                      envVar="VITE_WAQI_TOKEN"
+                  !userApiKeys.waqi ? (
+                    <UserKeyPrompt
                       configured={false}
                       signupUrl="https://aqicn.org/data-platform/token/"
                       isRtl={isRtl}
+                      onOpenSettings={openApiKeysSettings}
                     />
                   ) : layers.waqiAqi && waqiError ? (
                     <OptionalErrorNotice
                       error={waqiError}
                       isRtl={isRtl}
                       onRetry={onRetryWaqi}
+                      onOpenSettings={openApiKeysSettings}
                     />
                   ) : undefined
                 }
@@ -1008,15 +1020,15 @@ export function AtlasSidePanel({
 
               <LayerCard
                 layerId="activeFires"
-                active={layers.activeFires && Boolean(clientEnv.VITE_NASA_FIRMS_KEY)}
-                disabled={!clientEnv.VITE_NASA_FIRMS_KEY}
+                active={layers.activeFires && Boolean(userApiKeys.firms)}
+                disabled={!userApiKeys.firms}
                 accentClass="border-rose-400/60 bg-rose-400/10"
                 dotClass="bg-rose-400"
                 icon={<Flame className="h-4 w-4 text-rose-400" />}
                 label={s.layers.activeFires.label}
                 desc={s.layers.activeFires.desc}
                 badge={
-                  clientEnv.VITE_NASA_FIRMS_KEY
+                  userApiKeys.firms
                     ? layers.activeFires
                       ? firesLoading
                         ? '…'
@@ -1029,18 +1041,19 @@ export function AtlasSidePanel({
                 onToggle={() => toggleLayer('activeFires')}
                 isRtl={isRtl}
                 extra={
-                  !clientEnv.VITE_NASA_FIRMS_KEY ? (
-                    <EnvKeyHint
-                      envVar="VITE_NASA_FIRMS_KEY"
+                  !userApiKeys.firms ? (
+                    <UserKeyPrompt
                       configured={false}
                       signupUrl="https://firms.modaps.eosdis.nasa.gov/api/map_key/"
                       isRtl={isRtl}
+                      onOpenSettings={openApiKeysSettings}
                     />
                   ) : layers.activeFires && firesError ? (
                     <OptionalErrorNotice
                       error={firesError}
                       isRtl={isRtl}
                       onRetry={onRetryFires}
+                      onOpenSettings={openApiKeysSettings}
                     />
                   ) : undefined
                 }
@@ -1048,15 +1061,15 @@ export function AtlasSidePanel({
 
               <LayerCard
                 layerId="owmWeather"
-                active={layers.owmWeather && Boolean(clientEnv.VITE_OPENWEATHER_API_KEY)}
-                disabled={!clientEnv.VITE_OPENWEATHER_API_KEY}
+                active={layers.owmWeather && Boolean(userApiKeys.owm)}
+                disabled={!userApiKeys.owm}
                 accentClass="border-sky-400/60 bg-sky-400/10"
                 dotClass="bg-sky-400"
                 icon={<CloudRain className="h-4 w-4 text-sky-400" />}
                 label={s.layers.owmWeather.label}
                 desc={s.layers.owmWeather.desc}
                 badge={
-                  clientEnv.VITE_OPENWEATHER_API_KEY
+                  userApiKeys.owm
                     ? layers.owmWeather
                       ? 'OWM'
                       : undefined
@@ -1069,7 +1082,7 @@ export function AtlasSidePanel({
                 onToggle={() => toggleLayer('owmWeather')}
                 isRtl={isRtl}
                 extra={
-                  clientEnv.VITE_OPENWEATHER_API_KEY ? (
+                  userApiKeys.owm ? (
                     layers.owmWeather ? (
                       <div className="grid grid-cols-2 gap-1">
                         {(
@@ -1097,11 +1110,11 @@ export function AtlasSidePanel({
                       </div>
                     ) : undefined
                   ) : (
-                    <EnvKeyHint
-                      envVar="VITE_OPENWEATHER_API_KEY"
+                    <UserKeyPrompt
                       configured={false}
                       signupUrl="https://openweathermap.org/api"
                       isRtl={isRtl}
+                      onOpenSettings={openApiKeysSettings}
                     />
                   )
                 }
@@ -1109,15 +1122,15 @@ export function AtlasSidePanel({
 
               <LayerCard
                 layerId="evChargers"
-                active={layers.evChargers && Boolean(clientEnv.VITE_OPENCHARGEMAP_KEY)}
-                disabled={!clientEnv.VITE_OPENCHARGEMAP_KEY}
+                active={layers.evChargers && Boolean(userApiKeys.openchargemap)}
+                disabled={!userApiKeys.openchargemap}
                 accentClass="border-green-400/60 bg-green-400/10"
                 dotClass="bg-green-400"
                 icon={<BatteryCharging className="h-4 w-4 text-green-400" />}
                 label={s.layers.evChargers.label}
                 desc={s.layers.evChargers.desc}
                 badge={
-                  clientEnv.VITE_OPENCHARGEMAP_KEY
+                  userApiKeys.openchargemap
                     ? layers.evChargers
                       ? evLoading
                         ? '…'
@@ -1130,18 +1143,19 @@ export function AtlasSidePanel({
                 onToggle={() => toggleLayer('evChargers')}
                 isRtl={isRtl}
                 extra={
-                  !clientEnv.VITE_OPENCHARGEMAP_KEY ? (
-                    <EnvKeyHint
-                      envVar="VITE_OPENCHARGEMAP_KEY"
+                  !userApiKeys.openchargemap ? (
+                    <UserKeyPrompt
                       configured={false}
                       signupUrl="https://openchargemap.org/site/develop/api"
                       isRtl={isRtl}
+                      onOpenSettings={openApiKeysSettings}
                     />
                   ) : layers.evChargers && evError ? (
                     <OptionalErrorNotice
                       error={evError}
                       isRtl={isRtl}
                       onRetry={onRetryEv}
+                      onOpenSettings={openApiKeysSettings}
                     />
                   ) : undefined
                 }
@@ -1343,6 +1357,8 @@ export function AtlasSidePanel({
 
             <PrayerReminderSettings isRtl={isRtl} />
 
+            <UserApiKeysSettings isRtl={isRtl} />
+
             <PWAInstallButton />
 
             <Button variant="outline" size="sm" className="w-full" onClick={resetPreferences}>
@@ -1536,10 +1552,12 @@ function OptionalErrorNotice({
   error,
   isRtl,
   onRetry,
+  onOpenSettings,
 }: {
   error: unknown;
   isRtl: boolean;
   onRetry?: () => void;
+  onOpenSettings?: () => void;
 }) {
   const isTyped = error instanceof OptionalLayerError;
   const kind = isTyped ? error.kind : 'network';
@@ -1548,8 +1566,8 @@ function OptionalErrorNotice({
   let text: string;
   if (kind === 'invalid-key') {
     text = isRtl
-      ? 'مفتاح API غير صالح أو منتهي الصلاحية. تحقق من متغير البيئة.'
-      : 'Invalid or expired API key. Please verify the environment variable.';
+      ? 'مفتاح API غير صالح أو منتهي الصلاحية. عدّله من الإعدادات.'
+      : 'Invalid or expired API key. Update it in Settings.';
   } else if (kind === 'rate-limited') {
     text = retrySec
       ? isRtl
@@ -1577,7 +1595,15 @@ function OptionalErrorNotice({
         <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
         <span>{text}</span>
       </span>
-      {onRetry && kind !== 'invalid-key' && (
+      {kind === 'invalid-key' && onOpenSettings ? (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="shrink-0 font-semibold underline hover:opacity-80 cursor-pointer"
+        >
+          {isRtl ? 'الإعدادات' : 'Settings'}
+        </button>
+      ) : onRetry && kind !== 'invalid-key' ? (
         <button
           type="button"
           onClick={onRetry}
@@ -1585,23 +1611,23 @@ function OptionalErrorNotice({
         >
           {isRtl ? 'إعادة' : 'Retry'}
         </button>
-      )}
+      ) : null}
     </div>
   );
 }
 
-function EnvKeyHint({
-  envVar,
+function UserKeyPrompt({
   configured,
   signupUrl,
   isRtl,
+  onOpenSettings,
   configuredNote,
   unconfiguredNote,
 }: {
-  envVar: string;
   configured: boolean;
   signupUrl: string;
   isRtl: boolean;
+  onOpenSettings: () => void;
   configuredNote?: string;
   unconfiguredNote?: string;
 }) {
@@ -1615,17 +1641,21 @@ function EnvKeyHint({
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-muted-foreground">
-      <span className="flex items-center gap-1 text-amber-700 dark:text-amber-300">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenSettings();
+        }}
+        className="inline-flex items-center gap-1 font-medium text-amber-700 hover:underline dark:text-amber-300 cursor-pointer"
+      >
         <KeyRound className="h-3 w-3 shrink-0" />
-        <span>{unconfiguredNote ?? (isRtl ? 'متغير البيئة:' : 'Env var:')}</span>
-        <code dir="ltr" className="rounded bg-muted px-1 py-0.5 font-mono text-[9.5px] text-foreground">
-          {envVar}
-        </code>
-      </span>
+        <span>{unconfiguredNote ?? (isRtl ? 'أضف مفتاحك من الإعدادات' : 'Add your key in Settings')}</span>
+      </button>
       <a
         href={signupUrl}
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
         className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
       >

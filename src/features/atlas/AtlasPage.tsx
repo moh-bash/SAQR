@@ -16,7 +16,6 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BrandMark} from '@/components/layout/BrandMark';
 import {OfflineIndicator, PWAInstallButton} from '@/components/pwa/PWAInstallButton';
 import {APP_CONFIG} from '@/config/app.config';
-import {clientEnv} from '@/config/env.config';
 import {AtlasAudioPlayer} from '@/features/atlas/AtlasAudioPlayer';
 import {AtlasInspectorDrawer} from '@/features/atlas/AtlasInspectorDrawer';
 import {AtlasMapCanvas} from '@/features/atlas/AtlasMapCanvas';
@@ -76,6 +75,7 @@ import {useAtlasStore} from '@/store/useAtlasStore';
 import {useFavoritesStore} from '@/store/useFavoritesStore';
 import {useNotificationsStore} from '@/store/useNotificationsStore';
 import {usePreferencesStore} from '@/store/usePreferencesStore';
+import {useUserApiKeysStore} from '@/store/useUserApiKeysStore';
 import type {GibsLayerMode, LiveVessel, SatelliteState, StreamConnectionState, TimeWindowFilter} from '@/types/atlas';
 
 const TIME_WINDOW_MS: Record<TimeWindowFilter, number> = {
@@ -88,6 +88,7 @@ const TIME_WINDOW_MS: Record<TimeWindowFilter, number> = {
 export function AtlasPage() {
   const {language, isRtl} = useI18n();
   const s = ATLAS_STRINGS[language];
+  const aisStreamKey = useUserApiKeysStore((state) => state.keys.aisstream);
   useDocumentTitle('Atlas');
 
   const layers = useAtlasStore((state) => state.layers);
@@ -511,8 +512,8 @@ export function AtlasPage() {
       },
     };
     const timer = globalThis.setTimeout(() => {
-      closeFn = clientEnv.VITE_AISSTREAM_API_KEY
-        ? openAisStreamWithKey(mapView.bbox, clientEnv.VITE_AISSTREAM_API_KEY, aisCallbacks)
+      closeFn = aisStreamKey
+        ? openAisStreamWithKey(mapView.bbox, aisStreamKey, aisCallbacks)
         : openVesselStream(mapView.bbox, aisCallbacks);
     }, 600);
 
@@ -520,9 +521,9 @@ export function AtlasPage() {
       globalThis.clearTimeout(timer);
       closeFn?.();
     };
-    // Re-subscribe when ships toggled, user refreshes, or viewport center shifts noticeably
+    // Re-subscribe when ships toggled, user refreshes, API key changes, or viewport shifts
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layers.ships, vesselRefreshNonce, wsLatBucket, wsLonBucket]);
+  }, [aisStreamKey, layers.ships, vesselRefreshNonce, wsLatBucket, wsLonBucket]);
 
   const handleCenterChange = useCallback(
     (next: {

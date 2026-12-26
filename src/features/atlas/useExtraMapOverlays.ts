@@ -1,10 +1,10 @@
 import type {GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap} from 'maplibre-gl';
 import {useEffect} from 'react';
-import {clientEnv} from '@/config/env.config';
 import {
   buildOwmTileUrl,
   KEYLESS_TILE_URLS,
 } from '@/services/adapters/optional-layers.adapter';
+import {useUserApiKeysStore} from '@/store/useUserApiKeysStore';
 import type {
   ActiveFirePoint,
   AtlasLayerId,
@@ -233,20 +233,20 @@ export function useExtraMapOverlays({
     );
   }, [layerOpacity.railways, layers.railways, mapRef, styleReadyRef, styleRevision]);
 
-  // 6. Optional OpenWeatherMap live weather raster tiles (key-gated)
+  // 6. Optional OpenWeatherMap live weather raster tiles (user-owned key from Settings)
+  const owmKey = useUserApiKeysStore((s) => s.keys.owm);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
-    const key = clientEnv.VITE_OPENWEATHER_API_KEY;
     syncRasterOverlay(
       map,
       EXTRA_IDS.owmSrc,
       EXTRA_IDS.owmLayer,
-      layers.owmWeather && key ? buildOwmTileUrl(owmMode, key) : null,
+      layers.owmWeather && owmKey ? buildOwmTileUrl(owmMode, owmKey) : null,
       layerOpacity.owmWeather ?? 0.65,
       10,
     );
-  }, [layerOpacity.owmWeather, layers.owmWeather, mapRef, owmMode, styleReadyRef, styleRevision]);
+  }, [layerOpacity.owmWeather, layers.owmWeather, mapRef, owmKey, owmMode, styleReadyRef, styleRevision]);
 
   // 7. Sea-level pressure (hPa) & Jet Stream (250 hPa) from Open-Meteo grid
   useEffect(() => {
