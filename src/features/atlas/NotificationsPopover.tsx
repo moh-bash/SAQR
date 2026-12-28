@@ -63,9 +63,23 @@ function NotificationKindIcon({kind}: {kind: NotificationKind}) {
   );
 }
 
-export function NotificationsPopover({language}: {language: 'en' | 'ar'}) {
+export function NotificationsPopover({
+  language,
+  open: controlledOpen,
+  onOpenChange,
+}: {
+  language: 'en' | 'ar';
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const isRtl = language === 'ar';
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (controlledOpen === undefined) setInternalOpen(resolved);
+    onOpenChange?.(resolved);
+  };
   const [nowMs, setNowMs] = useState(() => Date.now());
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -200,7 +214,7 @@ export function NotificationsPopover({language}: {language: 'en' | 'ar'}) {
         <div
           role="dialog"
           aria-label={isRtl ? 'مركز الإشعارات' : 'Notifications center'}
-          className="absolute start-0 top-12 z-40 w-[340px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border/90 bg-card/97 shadow-2xl backdrop-blur-xl"
+          className="fixed inset-x-3 top-[4.25rem] z-50 max-h-[65dvh] overflow-hidden rounded-xl border border-border/90 bg-card/98 shadow-2xl backdrop-blur-xl sm:absolute sm:inset-x-auto sm:start-0 sm:top-12 sm:w-[356px] sm:max-h-[70vh]"
         >
           <div className="flex items-center justify-between gap-2 border-b border-border/80 px-3.5 py-2.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">

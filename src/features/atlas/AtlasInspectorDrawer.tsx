@@ -35,6 +35,7 @@ import {
   Scale,
   Search,
   Share2,
+  Shield,
   Ship,
   Star,
   TrendingUp,
@@ -66,6 +67,7 @@ import {
 } from '@/features/atlas/CountryExtrasCards';
 import {CountryAlertStrip} from '@/features/atlas/CountryInsightsWidgets';
 import {CountryFoodTab} from '@/features/atlas/CountryFoodTab';
+import {CountryMilitarySection} from '@/features/atlas/CountryMilitarySection';
 import {CountryPhotoSlider} from '@/features/atlas/CountryPhotoSlider';
 import {
   CountryOnThisDayTab,
@@ -1141,6 +1143,11 @@ export function AtlasInspectorDrawer({
             activeCls: 'text-teal-600 dark:text-teal-400',
           },
           {
+            id: 'military',
+            icon: <Shield className="h-3.5 w-3.5" aria-hidden="true" />,
+            activeCls: 'text-slate-700 dark:text-sky-300',
+          },
+          {
             id: 'books',
             icon: <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />,
             activeCls: 'text-indigo-500 dark:text-indigo-400',
@@ -1189,7 +1196,7 @@ export function AtlasInspectorDrawer({
         const tabGroups: Array<{label: string; ids: InspectorPanelTab[]}> = [
           {
             label: isRtl ? 'الأساسيات' : 'Profile',
-            ids: ['info', 'weather', 'prayer', 'economy'],
+            ids: ['info', 'weather', 'prayer', 'economy', 'military'],
           },
           {
             label: isRtl ? 'الثقافة والمعالم' : 'Culture & Places',
@@ -2200,6 +2207,11 @@ export function AtlasInspectorDrawer({
                     />
                     <CountryTravelTab country={country} language={language} />
                   </div>
+                )}
+
+                {/* Dedicated Tab: Military & Defense */}
+                {tab === 'military' && (
+                  <CountryMilitarySection country={country} language={language} standalone />
                 )}
 
                 {/* Dedicated Tab: Books & Literature (Open Library) */}

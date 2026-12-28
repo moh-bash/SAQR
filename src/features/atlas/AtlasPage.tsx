@@ -10,6 +10,7 @@ import {
   Scale,
   Search,
   Settings,
+  Shield,
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -34,6 +35,8 @@ import {RANKING_METRICS, RankingsModal} from '@/features/atlas/RankingsModal';
 import {TerraDrawToolBar, type TerraDrawToolMode} from '@/features/atlas/TerraDrawToolBar';
 import {TrackedFleetWatcher} from '@/features/atlas/TrackedFleetWatcher';
 import {UnifiedSearchPalette} from '@/features/atlas/UnifiedSearchPalette';
+import {MilitarySimulatorPanel} from '@/features/simulator/MilitarySimulatorPanel';
+import {useMilitarySimStore} from '@/store/useMilitarySimStore';
 import {
   useActiveFiresQuery,
   useActiveSatellitesQuery,
@@ -94,6 +97,7 @@ export function AtlasPage() {
   const layers = useAtlasStore((state) => state.layers);
   const toggleLayer = useAtlasStore((state) => state.toggleLayer);
   const activePanel = useAtlasStore((state) => state.activePanel);
+  const setActivePanel = useAtlasStore((state) => state.setActivePanel);
   const togglePanel = useAtlasStore((state) => state.togglePanel);
   const projection = useAtlasStore((state) => state.projection);
   const toggleProjection = useAtlasStore((state) => state.toggleProjection);
@@ -112,6 +116,9 @@ export function AtlasPage() {
   const toggleMeasureMode = useAtlasStore((state) => state.toggleMeasureMode);
   const drawMode = useAtlasStore((state) => state.drawMode);
   const toggleDrawMode = useAtlasStore((state) => state.toggleDrawMode);
+  const simOpen = useMilitarySimStore((state) => state.open);
+  const setSimOpen = useMilitarySimStore((state) => state.setOpen);
+  const simUnitCount = useMilitarySimStore((state) => state.units.length);
   const clearSelection = useAtlasStore((state) => state.clearSelection);
   const requestFlyTo = useAtlasStore((state) => state.requestFlyTo);
   const theme = usePreferencesStore((state) => state.theme);
@@ -151,6 +158,53 @@ export function AtlasPage() {
   // Unified search palette state (Ctrl/Cmd+K)
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
+
+  // Coordinated header popover state (Favorites & Notifications never overlap)
+  const [headerPopover, setHeaderPopover] = useState<'none' | 'favorites' | 'notifications'>('none');
+
+  // Mutual exclusivity across all triggers (Layers / Filters / Sources / Settings <-> Military Simulator)
+  useEffect(() => {
+    const unsubAtlas = useAtlasStore.subscribe((state, prev) => {
+      if (state.activePanel !== 'none' && prev.activePanel !== state.activePanel) {
+        if (useMilitarySimStore.getState().open) {
+          useMilitarySimStore.getState().setOpen(false);
+        }
+        setHeaderPopover('none');
+      }
+    });
+    const unsubSim = useMilitarySimStore.subscribe((state, prev) => {
+      if (state.open && !prev.open) {
+        if (useAtlasStore.getState().activePanel !== 'none') {
+          useAtlasStore.getState().setActivePanel('none');
+        }
+        setHeaderPopover('none');
+      }
+    });
+    return () => {
+      unsubAtlas();
+      unsubSim();
+    };
+  }, []);
+
+  const handleToggleDockPanel = useCallback(
+    (panel: 'layers' | 'filters' | 'settings' | 'sources') => {
+      setHeaderPopover('none');
+      if (activePanel !== panel) {
+        setSimOpen(false);
+      }
+      togglePanel(panel);
+    },
+    [activePanel, setSimOpen, togglePanel],
+  );
+
+  const handleToggleSimulator = useCallback(() => {
+    setHeaderPopover('none');
+    const next = !simOpen;
+    if (next) {
+      setActivePanel('none');
+    }
+    setSimOpen(next);
+  }, [setActivePanel, setSimOpen, simOpen]);
 
   // Terra Draw interactive drawing toolbar state
   const [drawToolMode, setDrawToolMode] = useState<TerraDrawToolMode>('polygon');
@@ -646,11 +700,11 @@ export function AtlasPage() {
           />
         )}
 
-      {/* Minimal Floating Top-Start Corner Chrome (leaves map center completely unobstructed) */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-start p-3 sm:p-4">
+      {/* Minimal Floating Top-Start Corner Chrome (z-40 keeps popovers cleanly above side panels) */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start justify-start p-3 sm:p-4">
         <div className="pointer-events-auto relative flex items-center gap-2">
           {/* Brand Pill */}
-          <div className="flex h-10 shrink-0 items-center gap-2.5 rounded-lg border border-border/90 bg-card/88 px-3.5 shadow-sm backdrop-blur-xl">
+          <div className="flex h-10 shrink-0 items-center gap-2.5 rounded-lg border border-border/90 bg-card/90 px-3.5 shadow-sm backdrop-blur-xl">
             <BrandMark />
             <span className="font-display text-sm font-semibold tracking-tight text-foreground whitespace-nowrap">
               {APP_CONFIG.name}
@@ -660,10 +714,13 @@ export function AtlasPage() {
           {/* Unified Global Search Trigger */}
           <button
             type="button"
-            onClick={() => setSearchOpen(true)}
+            onClick={() => {
+              setHeaderPopover('none');
+              setSearchOpen(true);
+            }}
             aria-label={isRtl ? 'بحث شامل في كل الكيانات' : 'Unified global search'}
             title={`${isRtl ? 'بحث شامل' : 'Search everything'} (Ctrl+K)`}
-            className="flex h-10 items-center gap-2 rounded-lg border border-border/90 bg-card/88 px-3 text-xs text-muted-foreground shadow-sm backdrop-blur-xl transition-colors hover:border-primary/60 hover:text-foreground cursor-pointer"
+            className="flex h-10 items-center gap-2 rounded-lg border border-border/90 bg-card/90 px-3 text-xs text-muted-foreground shadow-sm backdrop-blur-xl transition-colors hover:border-primary/60 hover:text-foreground cursor-pointer"
           >
             <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="hidden sm:inline">
@@ -678,10 +735,18 @@ export function AtlasPage() {
           </button>
 
           {/* Favorites Quick-Access Popover */}
-          <FavoritesPopover language={language} />
+          <FavoritesPopover
+            language={language}
+            open={headerPopover === 'favorites'}
+            onOpenChange={(next) => setHeaderPopover(next ? 'favorites' : 'none')}
+          />
 
           {/* Smart Notifications Center */}
-          <NotificationsPopover language={language} />
+          <NotificationsPopover
+            language={language}
+            open={headerPopover === 'notifications'}
+            onOpenChange={(next) => setHeaderPopover(next ? 'notifications' : 'none')}
+          />
 
           {/* Compact PWA Install Button (only visible when installable) */}
           <PWAInstallButton compact />
@@ -935,14 +1000,14 @@ export function AtlasPage() {
         >
           <DockButton
             active={activePanel === 'layers'}
-            onClick={() => togglePanel('layers')}
+            onClick={() => handleToggleDockPanel('layers')}
             icon={<Layers className="h-4 w-4" />}
             label={s.dock.layers}
             count={activeLayerCount > 0 ? activeLayerCount : undefined}
           />
           <DockButton
             active={activePanel === 'filters'}
-            onClick={() => togglePanel('filters')}
+            onClick={() => handleToggleDockPanel('filters')}
             icon={<Filter className="h-4 w-4" />}
             label={s.dock.filters}
           />
@@ -963,21 +1028,35 @@ export function AtlasPage() {
             label={isRtl ? 'رسم' : 'Draw'}
           />
           <DockButton
+            active={simOpen}
+            accentClassName="text-amber-400"
+            count={simUnitCount > 0 ? simUnitCount : undefined}
+            onClick={handleToggleSimulator}
+            icon={<Shield className="h-4 w-4" />}
+            label={isRtl ? 'المحاكي' : 'Simulator'}
+          />
+          <DockButton
             active={false}
-            onClick={() => openCompare(selectedCountry?.cca2 ?? undefined)}
+            onClick={() => {
+              setHeaderPopover('none');
+              openCompare(selectedCountry?.cca2 ?? undefined);
+            }}
             icon={<Scale className="h-4 w-4" />}
             label={s.dock.compare}
           />
           <DockButton
             active={Boolean(choroplethMetric)}
             accentClassName="text-emerald-400"
-            onClick={openRankings}
+            onClick={() => {
+              setHeaderPopover('none');
+              openRankings();
+            }}
             icon={<BarChart3 className="h-4 w-4" />}
             label={isRtl ? 'الإحصائيات' : 'Rankings'}
           />
           <DockButton
             active={activePanel === 'sources'}
-            onClick={() => togglePanel('sources')}
+            onClick={() => handleToggleDockPanel('sources')}
             icon={<Database className="h-4 w-4" />}
             label={s.dock.sources}
           />
@@ -990,7 +1069,7 @@ export function AtlasPage() {
           />
           <DockButton
             active={activePanel === 'settings'}
-            onClick={() => togglePanel('settings')}
+            onClick={() => handleToggleDockPanel('settings')}
             icon={<Settings className="h-4 w-4" />}
             label={s.dock.settings}
           />
@@ -1035,6 +1114,12 @@ export function AtlasPage() {
         powerPlants={powerPlantsQuery.data ?? []}
         heritageSites={heritageQuery.data ?? []}
         aircraft={aircraftQuery.data ?? []}
+      />
+
+      {/* Interactive Military Simulator Side/Bottom Panel */}
+      <MilitarySimulatorPanel
+        language={language}
+        mapCenter={{lat: mapView.lat, lon: mapView.lon}}
       />
     </div>
   );

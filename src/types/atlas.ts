@@ -115,6 +115,7 @@ export type InspectorPanelTab =
   | 'onthisday'
   | 'travel'
   | 'economy'
+  | 'military'
   | 'books'
   | 'heritage'
   | 'infra'

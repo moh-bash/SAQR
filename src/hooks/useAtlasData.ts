@@ -24,6 +24,7 @@ import {
 import {fetchAdminBoundariesAdm1} from '@/services/adapters/geoboundaries.adapter';
 import {fetchCountryMeals, fetchMealDetail} from '@/services/adapters/food.adapter';
 import {fetchCountryWikiDishes} from '@/services/adapters/food-wiki.adapter';
+import {fetchCountryMilitaryProfile} from '@/services/adapters/military.adapter';
 import {fetchCountryNews} from '@/services/adapters/news.adapter';
 import {fetchOnThisDayEvents} from '@/services/adapters/onthisday.adapter';
 import {fetchAllWorldCities} from '@/services/adapters/prayer.adapter';
@@ -635,6 +636,21 @@ export function useEvChargersQuery(
     enabled: Boolean(enabled && apiKey),
     staleTime: 20 * 60 * 1000,
     retry: shouldRetryOptionalLayer,
+  });
+}
+
+export function useCountryMilitaryQuery(
+  country: Pick<CountryProfile, 'cca2' | 'nameCommon'> | null,
+  language: LanguageMode,
+  enabled: boolean,
+) {
+  const iso2 = country?.cca2?.toUpperCase() ?? '';
+  return useQuery({
+    queryKey: ['atlas', 'country-military', iso2, language],
+    queryFn: ({signal}) => fetchCountryMilitaryProfile(country!, language, signal),
+    enabled: Boolean(enabled && country && iso2),
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: 1,
   });
 }
 

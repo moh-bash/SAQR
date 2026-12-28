@@ -37,6 +37,8 @@ import {buildMeasureLineSegments} from '@/lib/geo/measure';
 import {buildSolarTerminatorGeoJson} from '@/lib/map/solar-terminator';
 import type {CableGeoJson} from '@/services/adapters/infrastructure.adapter';
 import {useExtraMapOverlays} from '@/features/atlas/useExtraMapOverlays';
+import {useMilitarySimulatorMapLayer} from '@/features/simulator/useMilitarySimulatorMapLayer';
+import {useMilitarySimStore} from '@/store/useMilitarySimStore';
 import type {
   ActiveFirePoint,
   AircraftEnrichment,
@@ -618,6 +620,13 @@ export function AtlasMapCanvas({
     activeFires,
     evChargers,
     onHoverLabel: setHoveredPointLabel,
+  });
+
+  useMilitarySimulatorMapLayer({
+    mapRef,
+    containerRef,
+    styleReadyRef,
+    styleRevision,
   });
 
   // Refs for smooth 1-second dead-reckoning animation without React re-renders
@@ -1917,6 +1926,24 @@ export function AtlasMapCanvas({
 
       map.on('click', (event) => {
         if (drawModeRef.current) {
+          return;
+        }
+        const simState = useMilitarySimStore.getState();
+        if (simState.placementMode.kind !== 'idle') {
+          const coord: [number, number] = [event.lngLat.lng, event.lngLat.lat];
+          if (simState.placementMode.kind === 'place-unit') {
+            simState.deployUnit(simState.placementMode.systemId, coord);
+          } else if (simState.placementMode.kind === 'set-origin') {
+            simState.setUnitOrigin(simState.placementMode.unitId, coord);
+          } else if (simState.placementMode.kind === 'set-destination') {
+            simState.setUnitDestination(simState.placementMode.unitId, coord);
+          }
+          return;
+        }
+        if (
+          map.getLayer('saqr-sim-units-symbol') &&
+          map.queryRenderedFeatures(event.point, {layers: ['saqr-sim-units-symbol']}).length > 0
+        ) {
           return;
         }
         if (measureModeRef.current) {
