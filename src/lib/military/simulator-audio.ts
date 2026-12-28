@@ -1,62 +1,152 @@
 import type {MilitaryCategory} from '@/data/military-systems';
 
-export type SimAudioSlot = 'aircraft' | 'drone' | 'missile' | 'artillery' | 'impact';
-export type AudioClipSource = 'synth' | 'wikimedia' | 'custom';
+export type SimAudioSlot =
+  | 'aircraft'
+  | 'drone'
+  | 'missile'
+  | 'artillery'
+  | 'ground'
+  | 'radar'
+  | 'impact';
 
 export interface AudioSlotStatus {
   slot: SimAudioSlot;
-  source: AudioClipSource;
-  label: string;
+  loaded: boolean;
+  clipCount: number;
+  labelAr: string;
+  labelEn: string;
+  creditEn: string;
 }
 
-const COMMONS_SEARCH_TERMS: Record<SimAudioSlot, string> = {
-  aircraft: 'filetype:audio fighter jet flyby OR F-16 OR jet aircraft',
-  drone: 'filetype:audio quadcopter OR drone propeller',
-  missile: 'filetype:audio rocket launch OR missile launch',
-  artillery: 'filetype:audio cannon OR artillery shot',
-  impact: 'filetype:audio explosion boom',
+interface AudioSlotConfig {
+  files: string[];
+  maxDurationSec: number;
+  gainScale: number;
+  labelAr: string;
+  labelEn: string;
+  creditEn: string;
+}
+
+export const SIM_AUDIO_SLOTS: Record<SimAudioSlot, AudioSlotConfig> = {
+  aircraft: {
+    files: ['/audio/aircraft-jet-flyby.mp3', '/audio/aircraft-draken-flyby.mp3'],
+    maxDurationSec: 6.8,
+    gainScale: 0.92,
+    labelAr: 'تحليق طائرات مقاتلة',
+    labelEn: 'Fighter jet flyby',
+    creditEn: 'Mixkit & Wikimedia Commons (Saab J35D Draken, CC BY 4.0)',
+  },
+  missile: {
+    files: ['/audio/missile-launch.mp3', '/audio/missile-ignition.mp3'],
+    maxDurationSec: 5.2,
+    gainScale: 0.95,
+    labelAr: 'إطلاق الصواريخ',
+    labelEn: 'Missile launch',
+    creditEn: 'Mixkit Free License',
+  },
+  impact: {
+    files: ['/audio/explosion-heavy.mp3', '/audio/explosion-battle.mp3'],
+    maxDurationSec: 5.8,
+    gainScale: 1.0,
+    labelAr: 'انفجار وارتطام',
+    labelEn: 'Explosion & impact',
+    creditEn: 'Mixkit Free License',
+  },
+  artillery: {
+    files: ['/audio/artillery-shot.mp3'],
+    maxDurationSec: 4.6,
+    gainScale: 0.95,
+    labelAr: 'إطلاق المدفعية',
+    labelEn: 'Artillery shot',
+    creditEn: 'Mixkit Free License',
+  },
+  drone: {
+    files: ['/audio/drone-rotor.mp3'],
+    maxDurationSec: 5.5,
+    gainScale: 0.85,
+    labelAr: 'تحليق الدرونات',
+    labelEn: 'Drone rotor flyover',
+    creditEn: 'Mixkit Free License',
+  },
+  ground: {
+    files: ['/audio/ground-engine.mp3'],
+    maxDurationSec: 3.8,
+    gainScale: 0.78,
+    labelAr: 'محركات المركبات المدرعة',
+    labelEn: 'Armored vehicle engine',
+    creditEn: 'Mixkit Free License',
+  },
+  radar: {
+    files: ['/audio/radar-ping.mp3'],
+    maxDurationSec: 1.8,
+    gainScale: 0.7,
+    labelAr: 'رادار الدفاع الجوي والسفن',
+    labelEn: 'Radar & air defense ping',
+    creditEn: 'Mixkit Free License',
+  },
 };
 
+export const AUDIO_SLOT_ORDER: SimAudioSlot[] = [
+  'missile',
+  'impact',
+  'aircraft',
+  'artillery',
+  'drone',
+  'ground',
+  'radar',
+];
+
 /**
- * Hybrid browser audio engine:
- * 1) Attempts real open-licensed recordings from Wikimedia Commons (only on user action).
- * 2) Allows the user to upload their own real MP3/WAV/OGG clips per sound slot (stored locally in memory).
- * 3) Falls back seamlessly to procedural Web Audio synthesis if no real audio clip is loaded.
- * Zero autoplay before user interaction.
+ * Bundled real-recording audio engine for the SAQR Military Simulator.
+ * Plays local, pre-trimmed, loudness-normalized MP3 clips stored in `/public/audio/`
+ * through a Web Audio DynamicsCompressorNode for punchy, clipping-free overlapping playback.
+ * Zero autoplay before user interaction. Zero user upload required.
  */
 class SimulatorAudioEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
-  private volume = 0.45;
+  private volume = 0.55;
 
-  private realBuffers = new Map<SimAudioSlot, AudioBuffer>();
-  private slotMeta = new Map<SimAudioSlot, {source: AudioClipSource; label: string}>();
-  private loadingCommons = false;
-  private commonsAttempted = false;
+  private buffers = new Map<SimAudioSlot, AudioBuffer[]>();
+  private nextVariantIdx = new Map<SimAudioSlot, number>();
+  private preloadStarted = false;
+  private preloadPromise: Promise<void> | null = null;
+  private loadingSlots = new Set<SimAudioSlot>();
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : this.volume, this.ctx.currentTime, 0.02);
+    }
   }
 
   public setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(1, volume));
+    if (this.masterGain && this.ctx && !this.muted) {
+      this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
+    }
   }
 
   public getSlotStatuses(): AudioSlotStatus[] {
-    const slots: SimAudioSlot[] = ['aircraft', 'drone', 'missile', 'artillery', 'impact'];
-    return slots.map((slot) => {
-      const meta = this.slotMeta.get(slot);
+    return AUDIO_SLOT_ORDER.map((slot) => {
+      const cfg = SIM_AUDIO_SLOTS[slot];
+      const loadedBuffers = this.buffers.get(slot) ?? [];
       return {
         slot,
-        source: meta?.source ?? 'synth',
-        label: meta?.label ?? 'Synthesizer',
+        loaded: loadedBuffers.length > 0,
+        clipCount: cfg.files.length,
+        labelAr: cfg.labelAr,
+        labelEn: cfg.labelEn,
+        creditEn: cfg.creditEn,
       };
     });
   }
 
   /**
-   * Unlocks the Web Audio context strictly in response to a user gesture.
+   * Unlocks Web Audio strictly from a user gesture and begins preloading real MP3 clips.
    */
   public unlock(): void {
     if (typeof window === 'undefined') return;
@@ -67,6 +157,18 @@ class SimulatorAudioEngine {
       if (!AudioCtx) return;
       if (!this.ctx) {
         this.ctx = new AudioCtx();
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+        this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+        this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+        this.compressor.attack.setValueAtTime(0.005, this.ctx.currentTime);
+        this.compressor.release.setValueAtTime(0.16, this.ctx.currentTime);
+
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.setValueAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime);
+
+        this.compressor.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
       }
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume().catch(() => {});
@@ -80,120 +182,60 @@ class SimulatorAudioEngine {
         }
         this.noiseBuffer = buf;
       }
+      if (!this.preloadStarted) {
+        this.preloadStarted = true;
+        this.preloadPromise = this.preloadAll();
+      }
     } catch {
       // Audio unavailable in restricted environments
     }
   }
 
-  /**
-   * Searches Wikimedia Commons API for real public-domain/CC audio recordings
-   * and decodes them into Web Audio buffers. Safe, CORS-open, non-blocking.
-   */
-  public async loadRealCommonsSounds(): Promise<{loaded: SimAudioSlot[]; failed: SimAudioSlot[]}> {
-    this.unlock();
-    if (this.loadingCommons) {
-      return {loaded: [], failed: []};
-    }
-    this.loadingCommons = true;
-    this.commonsAttempted = true;
-    const loaded: SimAudioSlot[] = [];
-    const failed: SimAudioSlot[] = [];
-    const slots: SimAudioSlot[] = ['aircraft', 'drone', 'missile', 'artillery', 'impact'];
+  public async preloadAll(): Promise<void> {
+    if (!this.ctx) return;
+    await Promise.allSettled(AUDIO_SLOT_ORDER.map((slot) => this.loadSlot(slot)));
+  }
 
+  public async ensureReady(): Promise<void> {
+    this.unlock();
+    if (this.preloadPromise) {
+      await this.preloadPromise;
+    }
+  }
+
+  private resolveUrl(path: string): string {
+    const base = typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+      ? import.meta.env.BASE_URL
+      : '/';
+    const normalizedBase = base.endsWith('/') ? base.slice(0, -1) : base;
+    return `${normalizedBase}${path.startsWith('/') ? path : `/${path}`}`;
+  }
+
+  private async loadSlot(slot: SimAudioSlot): Promise<void> {
+    if (!this.ctx || this.loadingSlots.has(slot) || (this.buffers.get(slot)?.length ?? 0) > 0) {
+      return;
+    }
+    this.loadingSlots.add(slot);
     try {
-      for (const slot of slots) {
-        // Never overwrite user-uploaded custom audio
-        if (this.slotMeta.get(slot)?.source === 'custom') continue;
-        const ok = await this.fetchAndDecodeCommonsSlot(slot);
-        if (ok) {
-          loaded.push(slot);
-        } else {
-          failed.push(slot);
+      const cfg = SIM_AUDIO_SLOTS[slot];
+      const decoded: AudioBuffer[] = [];
+      for (const file of cfg.files) {
+        try {
+          const res = await fetch(this.resolveUrl(file));
+          if (!res.ok) continue;
+          const arrayBuf = await res.arrayBuffer();
+          const audioBuf = await this.ctx.decodeAudioData(arrayBuf.slice(0));
+          decoded.push(audioBuf);
+        } catch {
+          // Skip individual clip decode error gracefully
         }
       }
+      if (decoded.length > 0) {
+        this.buffers.set(slot, decoded);
+      }
     } finally {
-      this.loadingCommons = false;
+      this.loadingSlots.delete(slot);
     }
-    return {loaded, failed};
-  }
-
-  public hasAttemptedCommons(): boolean {
-    return this.commonsAttempted;
-  }
-
-  private async fetchAndDecodeCommonsSlot(slot: SimAudioSlot): Promise<boolean> {
-    if (!this.ctx) return false;
-    try {
-      const apiUrl =
-        'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*' +
-        '&generator=search&gsrnamespace=6&gsrlimit=4' +
-        `&gsrsearch=${encodeURIComponent(COMMONS_SEARCH_TERMS[slot])}` +
-        '&prop=imageinfo&iiprop=url|mime|size';
-      const res = await fetch(apiUrl, {mode: 'cors'});
-      if (!res.ok) return false;
-      const json = (await res.json()) as {
-        query?: {
-          pages?: Record<
-            string,
-            {title?: string; imageinfo?: Array<{url?: string; mime?: string; size?: number}>}
-          >;
-        };
-      };
-      const pages = Object.values(json.query?.pages ?? {});
-      const candidate = pages
-        .map((p) => ({title: p.title ?? '', info: p.imageinfo?.[0]}))
-        .find(
-          (item) =>
-            item.info?.url &&
-            /^https:\/\//.test(item.info.url) &&
-            (item.info.mime === 'audio/mpeg' ||
-              item.info.mime === 'audio/wav' ||
-              item.info.mime === 'audio/x-wav' ||
-              item.info.mime === 'audio/ogg') &&
-            (item.info.size ?? 0) > 4000 &&
-            (item.info.size ?? 0) < 3_500_000,
-        );
-      if (!candidate?.info?.url) return false;
-
-      const audioRes = await fetch(candidate.info.url, {mode: 'cors'});
-      if (!audioRes.ok) return false;
-      const arrayBuf = await audioRes.arrayBuffer();
-      const decoded = await this.ctx.decodeAudioData(arrayBuf.slice(0));
-      this.realBuffers.set(slot, decoded);
-      this.slotMeta.set(slot, {
-        source: 'wikimedia',
-        label: candidate.title.replace(/^File:/, '').slice(0, 32),
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Lets the user supply their own real MP3/WAV/OGG audio clip for any sound slot.
-   * Processed 100% locally in the browser — never uploaded to any server.
-   */
-  public async setCustomAudioFile(slot: SimAudioSlot, file: File): Promise<boolean> {
-    this.unlock();
-    if (!this.ctx) return false;
-    try {
-      const arrayBuf = await file.arrayBuffer();
-      const decoded = await this.ctx.decodeAudioData(arrayBuf.slice(0));
-      this.realBuffers.set(slot, decoded);
-      this.slotMeta.set(slot, {
-        source: 'custom',
-        label: file.name.slice(0, 28),
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  public clearSlotAudio(slot: SimAudioSlot): void {
-    this.realBuffers.delete(slot);
-    this.slotMeta.delete(slot);
   }
 
   private getReadyContext(): AudioContext | null {
@@ -203,114 +245,147 @@ class SimulatorAudioEngine {
     return this.ctx;
   }
 
-  private playRealBuffer(ctx: AudioContext, slot: SimAudioSlot, maxDurationSec = 4.2): boolean {
-    const buffer = this.realBuffers.get(slot);
-    if (!buffer) return false;
+  private getOutputNode(ctx: AudioContext): AudioNode {
+    return this.compressor ?? ctx.destination;
+  }
+
+  private playBuffer(ctx: AudioContext, slot: SimAudioSlot, playbackRate = 1): boolean {
+    const list = this.buffers.get(slot);
+    if (!list || list.length === 0) return false;
+
+    const idx = (this.nextVariantIdx.get(slot) ?? 0) % list.length;
+    this.nextVariantIdx.set(slot, idx + 1);
+    const buffer = list[idx];
+    const cfg = SIM_AUDIO_SLOTS[slot];
+
     try {
       const src = ctx.createBufferSource();
       src.buffer = buffer;
+      src.playbackRate.setValueAtTime(playbackRate, ctx.currentTime);
+
       const gain = ctx.createGain();
       const now = ctx.currentTime;
-      const playDur = Math.min(buffer.duration, maxDurationSec);
-      gain.gain.setValueAtTime(Math.max(0.01, this.volume * 0.8), now);
-      if (buffer.duration > maxDurationSec) {
-        gain.gain.setValueAtTime(Math.max(0.01, this.volume * 0.8), now + playDur - 0.35);
+      const playDur = Math.min(buffer.duration / playbackRate, cfg.maxDurationSec);
+      const peak = Math.max(0.01, cfg.gainScale);
+      gain.gain.setValueAtTime(peak, now);
+      if (buffer.duration / playbackRate > cfg.maxDurationSec) {
+        gain.gain.setValueAtTime(peak, now + Math.max(0.05, playDur - 0.35));
         gain.gain.linearRampToValueAtTime(0.0001, now + playDur);
       }
       src.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutputNode(ctx));
       src.start(now);
-      src.stop(now + playDur + 0.05);
+      src.stop(now + playDur + 0.06);
       return true;
     } catch {
       return false;
     }
   }
 
-  public playLaunch(category: MilitaryCategory): void {
+  /**
+   * Plays a specific bundled real sound slot on demand (e.g., from preview buttons).
+   */
+  public async previewSlot(slot: SimAudioSlot): Promise<boolean> {
+    this.unlock();
+    if (this.muted) {
+      this.setMuted(false);
+    }
+    await this.loadSlot(slot);
+    const ctx = this.getReadyContext();
+    if (!ctx) return false;
+    return this.playBuffer(ctx, slot, 1);
+  }
+
+  private playSlotOrLoadAndPlay(slot: SimAudioSlot, fallback: (ctx: AudioContext) => void): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
 
-    // Prefer real audio clip when loaded for this category
-    if (
-      (category === 'aircraft' && this.playRealBuffer(ctx, 'aircraft', 4.0)) ||
-      (category === 'drone' && this.playRealBuffer(ctx, 'drone', 3.5)) ||
-      (category === 'missile' && this.playRealBuffer(ctx, 'missile', 4.0)) ||
-      (category === 'artillery' && this.playRealBuffer(ctx, 'artillery', 2.8))
-    ) {
+    if (this.playBuffer(ctx, slot, 0.97 + Math.random() * 0.06)) {
       return;
     }
 
-    const now = ctx.currentTime;
-    const v = this.volume;
+    // If first clip is still decoding on the very first click, load immediately then play real audio
+    if (this.loadingSlots.has(slot)) {
+      void this.loadSlot(slot).then(() => {
+        const ready = this.getReadyContext();
+        if (ready && !this.playBuffer(ready, slot, 1)) {
+          fallback(ready);
+        }
+      });
+      return;
+    }
 
-    try {
-      if (category === 'aircraft') {
-        this.playFilteredNoise(ctx, now, 0.85, 220, 1450, 0.3 * v);
-        this.playTone(ctx, now, 'sawtooth', 140, 320, 0.45, 0.06 * v);
-      } else if (category === 'drone') {
-        // High-frequency quadcopter/UAV motor hum
-        this.playTone(ctx, now, 'sawtooth', 260, 390, 0.5, 0.08 * v);
-        this.playTone(ctx, now, 'triangle', 520, 620, 0.48, 0.05 * v);
-      } else if (category === 'missile') {
-        this.playFilteredNoise(ctx, now, 0.95, 120, 1850, 0.46 * v);
-        this.playTone(ctx, now, 'sine', 95, 40, 0.45, 0.2 * v);
-      } else if (category === 'artillery') {
-        this.playTone(ctx, now, 'sine', 150, 38, 0.32, 0.48 * v);
-        this.playFilteredNoise(ctx, now, 0.3, 600, 120, 0.35 * v);
-      } else if (category === 'naval') {
-        this.playTone(ctx, now, 'triangle', 110, 108, 0.65, 0.22 * v);
-        this.playTone(ctx, now + 0.12, 'sine', 1240, 1220, 0.28, 0.08 * v);
-      } else if (category === 'air-defense') {
-        this.playTone(ctx, now, 'sine', 980, 1420, 0.09, 0.12 * v);
-        this.playTone(ctx, now + 0.11, 'sine', 1420, 1760, 0.1, 0.1 * v);
-      } else {
-        this.playTone(ctx, now, 'sawtooth', 62, 92, 0.4, 0.14 * v);
-        this.playFilteredNoise(ctx, now, 0.35, 180, 90, 0.12 * v);
-      }
-    } catch {
-      // Ignore scheduling errors
+    fallback(ctx);
+  }
+
+  public playLaunch(category: MilitaryCategory): void {
+    if (category === 'aircraft') {
+      this.playSlotOrLoadAndPlay('aircraft', (ctx) => this.synthFallbackLaunch(ctx, category));
+    } else if (category === 'drone') {
+      this.playSlotOrLoadAndPlay('drone', (ctx) => this.synthFallbackLaunch(ctx, category));
+    } else if (category === 'missile') {
+      this.playSlotOrLoadAndPlay('missile', (ctx) => this.synthFallbackLaunch(ctx, category));
+    } else if (category === 'artillery') {
+      this.playSlotOrLoadAndPlay('artillery', (ctx) => this.synthFallbackLaunch(ctx, category));
+    } else if (category === 'ground') {
+      this.playSlotOrLoadAndPlay('ground', (ctx) => this.synthFallbackLaunch(ctx, category));
+    } else {
+      // air-defense & naval lock/dispatch
+      this.playSlotOrLoadAndPlay('radar', (ctx) => this.synthFallbackLaunch(ctx, category));
     }
   }
 
   public playArrival(category: MilitaryCategory): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    if (
-      (category === 'missile' || category === 'artillery') &&
-      this.playRealBuffer(ctx, 'impact', 3.8)
-    ) {
+    if (category === 'missile' || category === 'artillery' || category === 'air-defense') {
+      this.playSlotOrLoadAndPlay('impact', (ctx) => this.synthFallbackImpact(ctx));
       return;
     }
-
-    const now = ctx.currentTime;
-    const v = this.volume;
-
-    try {
-      if (category === 'missile' || category === 'artillery') {
-        this.playTone(ctx, now, 'sine', 120, 26, 0.85, 0.52 * v);
-        this.playFilteredNoise(ctx, now, 1.0, 900, 65, 0.48 * v);
-      } else if (category === 'air-defense') {
-        this.playFilteredNoise(ctx, now, 0.45, 2200, 240, 0.3 * v);
-        this.playTone(ctx, now, 'triangle', 480, 120, 0.28, 0.18 * v);
-      } else {
-        this.playTone(ctx, now, 'sine', 520, 390, 0.18, 0.14 * v);
-        this.playTone(ctx, now + 0.1, 'sine', 680, 680, 0.22, 0.1 * v);
-      }
-    } catch {
-      // Ignore scheduling errors
-    }
+    this.playSlotOrLoadAndPlay('radar', (ctx) => {
+      const now = ctx.currentTime;
+      this.playTone(ctx, now, 'sine', 520, 390, 0.18, 0.14);
+      this.playTone(ctx, now + 0.1, 'sine', 680, 680, 0.22, 0.1);
+    });
   }
 
   public playAlert(): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
+    if (this.playBuffer(ctx, 'radar', 1.25)) return;
     const now = ctx.currentTime;
-    const v = this.volume;
     try {
-      this.playTone(ctx, now, 'square', 640, 480, 0.1, 0.08 * v);
-      this.playTone(ctx, now + 0.14, 'square', 480, 360, 0.14, 0.08 * v);
+      this.playTone(ctx, now, 'square', 640, 480, 0.1, 0.12);
+      this.playTone(ctx, now + 0.14, 'square', 480, 360, 0.14, 0.12);
+    } catch {
+      // Ignore
+    }
+  }
+
+  private synthFallbackLaunch(ctx: AudioContext, category: MilitaryCategory): void {
+    const now = ctx.currentTime;
+    try {
+      if (category === 'aircraft') {
+        this.playFilteredNoise(ctx, now, 0.85, 220, 1450, 0.35);
+      } else if (category === 'drone') {
+        this.playTone(ctx, now, 'sawtooth', 260, 390, 0.45, 0.1);
+      } else if (category === 'missile') {
+        this.playFilteredNoise(ctx, now, 0.95, 120, 1850, 0.5);
+        this.playTone(ctx, now, 'sine', 95, 40, 0.45, 0.22);
+      } else if (category === 'artillery') {
+        this.playTone(ctx, now, 'sine', 150, 38, 0.32, 0.5);
+        this.playFilteredNoise(ctx, now, 0.3, 600, 120, 0.4);
+      } else {
+        this.playTone(ctx, now, 'sine', 980, 1420, 0.1, 0.16);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  private synthFallbackImpact(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    try {
+      this.playTone(ctx, now, 'sine', 120, 26, 0.85, 0.58);
+      this.playFilteredNoise(ctx, now, 1.0, 900, 65, 0.52);
     } catch {
       // Ignore
     }
@@ -336,7 +411,7 @@ class SimulatorAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
     osc.start(startTime);
     osc.stop(startTime + duration + 0.03);
   }
@@ -365,7 +440,7 @@ class SimulatorAudioEngine {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
     src.start(startTime);
     src.stop(startTime + duration + 0.05);
   }

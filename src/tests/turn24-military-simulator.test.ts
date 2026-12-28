@@ -204,4 +204,25 @@ describe('Interactive Military Simulator (Turn 24)', () => {
     const nudged = moveUnitByBearing([35.0, 32.0], 90, 5);
     expect(nudged[0]).toBeGreaterThan(35.0);
   });
+
+  it('bundles real MP3 recordings for missiles, explosions, aircraft flybys, drones, and artillery without user upload', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const {SIM_AUDIO_SLOTS, simulatorAudio} = await import('@/lib/military/simulator-audio');
+
+    expect('setCustomAudioFile' in simulatorAudio).toBe(false);
+    expect('loadRealCommonsSounds' in simulatorAudio).toBe(false);
+
+    const slots = Object.values(SIM_AUDIO_SLOTS);
+    expect(slots.length).toBeGreaterThanOrEqual(7);
+    for (const cfg of slots) {
+      expect(cfg.files.length).toBeGreaterThan(0);
+      for (const relPath of cfg.files) {
+        const diskPath = path.resolve(process.cwd(), 'public', relPath.replace(/^\//, ''));
+        expect(fs.existsSync(diskPath)).toBe(true);
+        const stat = fs.statSync(diskPath);
+        expect(stat.size).toBeGreaterThan(10_000);
+      }
+    }
+  });
 });

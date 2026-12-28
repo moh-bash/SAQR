@@ -145,7 +145,7 @@ export const useMilitarySimStore = create<MilitarySimState>((set, get) => ({
   detailSystemId: null,
   placementMode: {kind: 'idle'},
   muted: false,
-  volume: 0.45,
+  volume: 0.55,
   showRangeRings: true,
   showTrails: true,
 

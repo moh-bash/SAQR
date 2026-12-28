@@ -5,7 +5,6 @@ import {
   CornerUpLeft,
   CornerUpRight,
   Crosshair,
-  Download,
   Fuel,
   Info,
   LocateFixed,
@@ -20,7 +19,6 @@ import {
   Signal,
   Trash2,
   Undo2,
-  Upload,
   Volume2,
   VolumeX,
   WifiOff,
@@ -61,14 +59,6 @@ const CATEGORIES: Array<'all' | MilitaryCategory> = [
   'naval',
   'air-defense',
 ];
-
-const AUDIO_SLOT_LABELS: Record<SimAudioSlot, {ar: string; en: string}> = {
-  aircraft: {ar: 'الطائرات', en: 'Aircraft'},
-  drone: {ar: 'الدرونات', en: 'Drones'},
-  missile: {ar: 'الصواريخ', en: 'Missiles'},
-  artillery: {ar: 'المدفعية', en: 'Artillery'},
-  impact: {ar: 'الانفجار/الوصول', en: 'Impact'},
-};
 
 const STATUS_META: Record<SimUnitStatus, {ar: string; en: string; cls: string}> = {
   idle: {ar: 'جاهزة', en: 'Ready', cls: 'text-muted-foreground'},
@@ -162,7 +152,7 @@ export function MilitarySimulatorPanel({
   const [categoryFilter, setCategoryFilter] = useState<'all' | MilitaryCategory>('all');
   const [search, setSearch] = useState('');
   const [showAudioSettings, setShowAudioSettings] = useState(false);
-  const [audioLoading, setAudioLoading] = useState(false);
+  const [previewingSlot, setPreviewingSlot] = useState<SimAudioSlot | null>(null);
   const [audioStatuses, setAudioStatuses] = useState<AudioSlotStatus[]>(() =>
     simulatorAudio.getSlotStatuses(),
   );
@@ -236,20 +226,27 @@ export function MilitarySimulatorPanel({
     setShowCustomForm(false);
   };
 
-  const handleLoadRealSounds = async () => {
-    setAudioLoading(true);
-    try {
-      await simulatorAudio.loadRealCommonsSounds();
-      setAudioStatuses(simulatorAudio.getSlotStatuses());
-    } finally {
-      setAudioLoading(false);
+  const handleToggleAudioPanel = () => {
+    const next = !showAudioSettings;
+    setShowAudioSettings(next);
+    if (next) {
+      void simulatorAudio.ensureReady().then(() => {
+        setAudioStatuses(simulatorAudio.getSlotStatuses());
+      });
     }
   };
 
-  const handleUploadCustomSound = async (slot: SimAudioSlot, file: File | null) => {
-    if (!file) return;
-    await simulatorAudio.setCustomAudioFile(slot, file);
-    setAudioStatuses(simulatorAudio.getSlotStatuses());
+  const handlePreviewSound = async (slot: SimAudioSlot) => {
+    setPreviewingSlot(slot);
+    try {
+      await simulatorAudio.previewSlot(slot);
+      setAudioStatuses(simulatorAudio.getSlotStatuses());
+      if (muted) setMuted(false);
+    } finally {
+      window.setTimeout(() => {
+        setPreviewingSlot((curr) => (curr === slot ? null : curr));
+      }, 650);
+    }
   };
 
   return (
@@ -377,9 +374,9 @@ export function MilitarySimulatorPanel({
             />
             <button
               type="button"
-              onClick={() => setShowAudioSettings((p) => !p)}
-              title={isRtl ? 'إدارة الأصوات الحقيقية' : 'Real audio clips'}
-              aria-label={isRtl ? 'إدارة الأصوات الحقيقية' : 'Real audio clips'}
+              onClick={handleToggleAudioPanel}
+              title={isRtl ? 'مكتبة الأصوات الحقيقية' : 'Real sound effects'}
+              aria-label={isRtl ? 'مكتبة الأصوات الحقيقية' : 'Real sound effects'}
               className={cn(
                 'flex h-7 w-7 items-center justify-center rounded-md border border-border/80 bg-card transition-colors cursor-pointer',
                 showAudioSettings
@@ -392,85 +389,61 @@ export function MilitarySimulatorPanel({
           </div>
         </div>
 
-        {/* Collapsible Real Audio Clips Manager (Wikimedia + User Upload) */}
+        {/* Collapsible Built-in Real Audio Bank (Preview only, no user upload) */}
         {showAudioSettings && (
           <div className="shrink-0 space-y-2 border-b border-border/75 bg-muted/45 px-3 py-2.5 text-[10.5px]">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-foreground">
-                {isRtl ? 'أصوات المحاكاة الحقيقية' : 'Real Audio Clips'}
+                {isRtl ? 'أصوات حقيقية مدمجة' : 'Built-in Real Sound Effects'}
               </span>
-              <button
-                type="button"
-                disabled={audioLoading}
-                onClick={() => void handleLoadRealSounds()}
-                className="inline-flex items-center gap-1 rounded-md bg-primary/12 px-2 py-1 text-[10px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground cursor-pointer disabled:opacity-50"
-              >
-                <Download className="h-3 w-3" aria-hidden="true" />
-                <span>
-                  {audioLoading
-                    ? isRtl
-                      ? 'جاري الجلب...'
-                      : 'Loading...'
-                    : isRtl
-                      ? 'جلب من Wikimedia'
-                      : 'Fetch Wikimedia'}
-                </span>
-              </button>
+              <span className="text-[9.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                {audioStatuses.filter((s) => s.loaded).length}/{audioStatuses.length}{' '}
+                {isRtl ? 'جاهز' : 'ready'}
+              </span>
             </div>
             <p className="text-[9.5px] leading-snug text-muted-foreground">
               {isRtl
-                ? 'يمكنك جلب تسجيلات مفتوحة من Wikimedia Commons أو رفع ملفات MP3/WAV/OGG الخاصة بك محلياً لكل فئة.'
-                : 'Fetch open clips from Wikimedia Commons or attach your own local MP3/WAV/OGG files per slot.'}
+                ? 'تسجيلات واقعية للصواريخ والانفجارات وتحليق المقاتلات والمدفعية مدمجة مباشرة دون الحاجة لرفع ملفات.'
+                : 'Realistic missile, explosion, fighter jet flyby, and artillery recordings bundled locally.'}
             </p>
             <ul className="divide-y divide-border/50">
               {audioStatuses.map((st) => (
                 <li key={st.slot} className="flex items-center justify-between gap-2 py-1">
                   <div className="min-w-0">
                     <span className="font-medium text-foreground">
-                      {isRtl ? AUDIO_SLOT_LABELS[st.slot].ar : AUDIO_SLOT_LABELS[st.slot].en}
+                      {isRtl ? st.labelAr : st.labelEn}
                     </span>
-                    <span className="ms-1.5 text-[9.5px] text-muted-foreground">
-                      {st.source === 'custom'
+                    <span className="ms-1.5 text-[9.5px] text-muted-foreground tabular-nums">
+                      {st.clipCount > 1
                         ? isRtl
-                          ? `ملفك: ${st.label}`
-                          : `Custom: ${st.label}`
-                        : st.source === 'wikimedia'
-                          ? 'Wikimedia'
-                          : isRtl
-                            ? 'توليد تلقائي'
-                            : 'Synth'}
+                          ? `${st.clipCount} تسجيلات`
+                          : `${st.clipCount} clips`
+                        : isRtl
+                          ? 'تسجيل حقيقي'
+                          : 'Real clip'}
                     </span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <label className="inline-flex items-center gap-1 rounded border border-border/80 bg-card px-1.5 py-0.5 text-[9.5px] font-medium text-foreground hover:bg-accent cursor-pointer">
-                      <Upload className="h-2.5 w-2.5" aria-hidden="true" />
-                      <span>{isRtl ? 'رفع' : 'Upload'}</span>
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        className="sr-only"
-                        onChange={(e) =>
-                          void handleUploadCustomSound(st.slot, e.target.files?.[0] ?? null)
-                        }
-                      />
-                    </label>
-                    {st.source !== 'synth' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          simulatorAudio.clearSlotAudio(st.slot);
-                          setAudioStatuses(simulatorAudio.getSlotStatuses());
-                        }}
-                        title={isRtl ? 'استعادة الافتراضي' : 'Reset'}
-                        className="text-muted-foreground hover:text-rose-500 cursor-pointer"
-                      >
-                        <X className="h-3 w-3" aria-hidden="true" />
-                      </button>
+                  <button
+                    type="button"
+                    onClick={() => void handlePreviewSound(st.slot)}
+                    className={cn(
+                      'inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[9.5px] font-medium transition-colors cursor-pointer',
+                      previewingSlot === st.slot
+                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        : 'border-border/80 bg-card text-foreground hover:bg-accent',
                     )}
-                  </div>
+                  >
+                    <Play className="h-2.5 w-2.5" aria-hidden="true" />
+                    <span>{isRtl ? 'تجربة' : 'Test'}</span>
+                  </button>
                 </li>
               ))}
             </ul>
+            <p className="text-[9px] text-muted-foreground/80">
+              {isRtl
+                ? 'المصادر الصوتية: Mixkit Free License · Wikimedia Commons (Saab J35D Draken, CC BY 4.0).'
+                : 'Audio credits: Mixkit Free License · Wikimedia Commons (Saab J35D Draken, CC BY 4.0).'}
+            </p>
           </div>
         )}
 
