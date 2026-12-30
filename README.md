@@ -4,7 +4,7 @@
 
 > **Architecture:** 100% browser-only, zero custom backend, zero private database, zero server-side proxy, zero embedded API keys, and zero fabricated telemetry.
 
-![cover](./public/saqr-cover.png)
+![cover](./public/saqr-cover(1).png)
 
 ## Core Features
 
